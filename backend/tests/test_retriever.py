@@ -1,5 +1,6 @@
 """字元 n-gram BM25 檢索器測試。"""
 
+import math
 import os
 import subprocess
 import sys
@@ -27,6 +28,10 @@ CHUNKS = [
 ]
 
 
+# 關閉單字評分，用來單獨驗證 2／3-gram 的切分行為。
+NO_UNIGRAM = (0.0, 0.7, 0.3)
+
+
 @pytest.fixture
 def retriever() -> NgramBM25Retriever:
     """以八個自擬分塊建立檢索器。"""
@@ -51,11 +56,11 @@ def test_finds_relevant_chunk(
     assert retriever.search(query)[0].chunk.chunk_id == expected_id
 
 
-@pytest.mark.parametrize("query", ["明天會下雨嗎", "", "  ，。 ", "請問怎麼辦？", "收"])
+@pytest.mark.parametrize("query", ["火星", "的了嗎", "", "  ，。 ", "請問怎麼辦？"])
 def test_unrelated_or_empty_query_returns_nothing(
     retriever: NgramBM25Retriever, query: str
 ) -> None:
-    """無關、空白、只剩疑問詞或過短的查詢回傳空清單。"""
+    """沒有共同非功能字、空白或只剩疑問詞與功能字的查詢回傳空清單。"""
     assert retriever.search(query) == []
 
 
@@ -94,7 +99,9 @@ def test_ties_are_ordered_by_chunk_id() -> None:
 
 def test_section_title_does_not_merge_with_content() -> None:
     """章節路徑與內文不黏成 n-gram。"""
-    retriever = NgramBM25Retriever([_chunk(1, "甲 > 申請", "時程如下")])
+    retriever = NgramBM25Retriever(
+        [_chunk(1, "甲 > 申請", "時程如下")], weights=NO_UNIGRAM
+    )
 
     assert retriever.search("請時") == []
     assert retriever.search("申請")
@@ -115,7 +122,9 @@ def test_top_k_limits_results() -> None:
 
 def test_ngrams_do_not_cross_punctuation() -> None:
     """標點與換行是片段邊界，一般空白不是。"""
-    retriever = NgramBM25Retriever([_chunk(1, "甲", "收據，遺失\n填寫 表單")])
+    retriever = NgramBM25Retriever(
+        [_chunk(1, "甲", "收據，遺失\n填寫 表單")], weights=NO_UNIGRAM
+    )
 
     assert retriever.search("據遺") == []
     assert retriever.search("失填") == []
@@ -129,10 +138,67 @@ def test_question_words_are_removed_from_query_only() -> None:
     assert query_terms("請問什麼時候") == set()
     assert query_terms("什 麼時候收件") == {"收件"}
 
-    retriever = NgramBM25Retriever([_chunk(1, "甲", "收據的正本")])
+    retriever = NgramBM25Retriever(
+        [_chunk(1, "甲", "收據的正本")], weights=NO_UNIGRAM
+    )
 
     assert retriever.search("據正") == []
     assert retriever._bigrams._document_frequency["的正"] == 1
+
+
+def test_unigram_matches_single_shared_char() -> None:
+    """只有單一字相同的口語問法也能命中。"""
+    retriever = NgramBM25Retriever(
+        [
+            _chunk(1, "甲 > 交通", "計程車資須附收據。"),
+            _chunk(2, "甲 > 其他", "承辦人員歸檔。"),
+        ]
+    )
+
+    hits = retriever.search("車錢")
+
+    assert [hit.chunk.chunk_id for hit in hits] == [1]
+    assert 0 < hits[0].score <= 1
+
+
+def test_function_characters_are_ignored() -> None:
+    """功能字在查詢與索引的單字評分中都略過。"""
+    plain = NgramBM25Retriever(
+        [_chunk(1, "甲", "車資"), _chunk(2, "乙", "歸檔")], weights=(1.0, 0.0, 0.0)
+    )
+    padded = NgramBM25Retriever(
+        [_chunk(1, "甲", "車資的了嗎"), _chunk(2, "乙", "歸檔")],
+        weights=(1.0, 0.0, 0.0),
+    )
+
+    assert padded.search("的了嗎") == []
+    # 功能字不影響分塊長度，也不計入查詢的理論上限。
+    assert padded.search("車的了")[0].score == plain.search("車")[0].score
+
+
+def test_scores_match_hand_computation() -> None:
+    """兩個分塊的小語料，分數與手算結果一致。"""
+    retriever = NgramBM25Retriever(
+        [_chunk(1, "甲", "車資車"), _chunk(2, "甲", "歸檔")]
+    )
+
+    # 單字：分塊 1 長度 4、平均 3.5，長度正規化值 1.2 * (0.5 + 0.5 * 4 / 3.5)。
+    norm = 9 / 7
+    # 查詢詞的 df 皆為 1，idf 相同，可與理論上限約分。
+    unigram = (2 / (2 + norm) + 1 / (1 + norm)) / 2
+    bigram = 1 / (1 + 1.4)
+    trigram = 1 / (1 + 1.8)
+
+    hits = retriever.search("車資車")
+
+    assert [hit.chunk.chunk_id for hit in hits] == [1]
+    assert hits[0].score == pytest.approx(0.3 * unigram + 0.5 * bigram + 0.2 * trigram)
+
+    # 「錢」與「車錢」的 df = 0，仍計入分母。
+    known, unknown = math.log(2), math.log(6)
+    unigram = known * (2 / (2 + norm)) / (known + unknown)
+
+    assert retriever.search("車錢")[0].score == pytest.approx(0.3 * unigram)
 
 
 def test_scores_do_not_depend_on_hash_seed() -> None:
