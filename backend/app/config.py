@@ -47,6 +47,14 @@ MODEL_CACHE_DIR: Path = Path(
 # 抽取式回答
 ANSWER_MAX_SENTENCES: int = _env_int("ANSWER_MAX_SENTENCES", 3)
 
+# 選配 LLM（OpenAI-compatible）；網址與模型都有值才開啟，本機服務可省略金鑰。
+LLM_BASE_URL: str = os.environ.get("LLM_BASE_URL") or ""
+LLM_MODEL: str = os.environ.get("LLM_MODEL") or ""
+LLM_API_KEY: str = os.environ.get("LLM_API_KEY") or ""
+LLM_TIMEOUT_SECONDS: float = _env_float("LLM_TIMEOUT_SECONDS", 15)
+# 同時進行的呼叫上限；逾時後仍在執行的背景執行緒也佔名額。
+LLM_MAX_CONCURRENT_CALLS: int = _env_int("LLM_MAX_CONCURRENT_CALLS", 8)
+
 # 文件分塊
 CHUNK_MAX_CHARS: int = _env_int("CHUNK_MAX_CHARS", 450)
 CHUNK_OVERLAP_CHARS: int = _env_int("CHUNK_OVERLAP_CHARS", 60)
