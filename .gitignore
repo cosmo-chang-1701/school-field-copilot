@@ -1,0 +1,23 @@
+# Python
+.venv
+__pycache__/
+.pytest_cache/
+*.egg-info/
+backend/build/
+
+# 前端
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 密鑰與資料
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+
+# 本機設定
+.claude/settings.local.json
+*:Zone.Identifier

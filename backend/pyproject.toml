@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "school-field-copilot"
+version = "0.1.0"
+description = "校園現場陪跑助理 Field Copilot 後端"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.168.4",
+    "pydantic>=2.14.4",
+    "uvicorn>=0.58.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0",
+    "httpx2>=2.18.2",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*", "mcp_server*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
