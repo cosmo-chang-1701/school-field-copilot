@@ -36,7 +36,8 @@ RETRIEVAL_TOP_K: int = _env_int("RETRIEVAL_TOP_K", 3)
 
 # 重排序（本機 cross-encoder）
 RERANK_MODEL: str = os.environ.get("RERANK_MODEL") or "BAAI/bge-reranker-base"
-RERANK_CANDIDATES: int = _env_int("RERANK_CANDIDATES", 10)
+# 語料小，所有字面分數大於 0 的段落都重排序（預設值須不小於分塊總數）。
+RERANK_CANDIDATES: int = _env_int("RERANK_CANDIDATES", 1000)
 RERANK_LOGIT_MARGIN: float = _env_float("RERANK_LOGIT_MARGIN", 0.5)
 MODEL_CACHE_DIR: Path = Path(
     os.environ.get("FIELD_COPILOT_MODEL_DIR")

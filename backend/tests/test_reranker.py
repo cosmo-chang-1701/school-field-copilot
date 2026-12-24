@@ -5,7 +5,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from app import db
+from app import config, db
 from app.seed import seed
 from app.services import reranker
 from app.services.qa import build_answer
@@ -56,10 +56,23 @@ def test_candidates_limit() -> None:
     limited = RerankingRetriever(base, scorer=scorer, candidates=2).search("問", 5)
     default = RerankingRetriever(base, scorer=scorer).search("問", 20)
 
-    assert base.requested == [2, 10]
-    assert (len(limited), len(default)) == (2, 10)
+    assert base.requested == [2, config.RERANK_CANDIDATES]
+    assert (len(limited), len(default)) == (2, 20)
     with pytest.raises(ValueError):
         RerankingRetriever(base, scorer=scorer).search("問", 0)
+
+
+def test_default_candidates_cover_whole_corpus() -> None:
+    """預設候選數不小於種子資料的分塊總數。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        total = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+    finally:
+        conn.close()
+
+    assert 0 < total <= config.RERANK_CANDIDATES
 
 
 def test_scores_are_probabilities() -> None:
