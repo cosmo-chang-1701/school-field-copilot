@@ -1,182 +1,182 @@
 [
   {
     "id": "q01",
-    "query": "校外教學申請表最晚幾天前要送件？",
+    "query": "出遊要跟同學收錢，收據由哪個單位開？",
     "answerable": true,
     "style": "direct",
     "evidence": [
       {
         "document_title": "校外教學申請 SOP",
-        "quote": "帶隊教師應於出發日二十一天前送出校外教學申請表。"
+        "quote": "向學生收取費用時，應由總務處出納組開立收據"
       }
     ],
-    "note": "一般案件的送件期限。"
+    "note": "查收費收據的開立單位。"
   },
   {
     "id": "q02",
-    "query": "帶低年級出去玩，一個大人可以顧幾個小孩？",
+    "query": "寫校外參訪的安全計畫時，裡面一定要交代哪些事情？",
     "answerable": true,
     "style": "paraphrase",
     "evidence": [
       {
         "document_title": "校外教學申請 SOP",
-        "quote": "隨隊人員與學生的比例以一比十五為原則，低年級或水域活動應提高為一比八。"
+        "quote": "安全維護計畫須列出緊急聯絡方式、最近的醫療院所、雨天備案，以及需要特別照護學生的協助方式。"
       }
     ],
-    "note": "隨隊人力比例，改用口語說法。"
+    "note": "以改寫方式查安全維護計畫內容。"
   },
   {
     "id": "q03",
-    "query": "校外教學要收家長同意書，什麼時候發、什麼時候收？",
+    "query": "戶外教學回來後，活動相片可以直接貼到網路上嗎？",
     "answerable": true,
-    "style": "direct",
+    "style": "paraphrase",
     "evidence": [
       {
         "document_title": "校外教學申請 SOP",
-        "quote": "帶隊教師應在出發日十天前發出家長同意書，並在出發日三天前收齊。"
+        "quote": "照片公開前須確認家長已同意肖像使用，未同意者應遮蔽或不予刊登。"
       }
     ],
-    "note": "同意書發放與回收期限。"
+    "note": "以改寫方式查照片公開的肖像同意。"
   },
   {
     "id": "q04",
-    "query": "買東西超過多少錢要先寫請購單？",
+    "query": "拿去報帳的收據上面，需要寫清楚哪些項目？",
     "answerable": true,
     "style": "direct",
     "evidence": [
       {
         "document_title": "計畫與活動經費核銷注意事項",
-        "quote": "單筆支出超過三千元時，應事先填寫請購單"
+        "quote": "收據須載明廠商名稱、品名、數量、單價、總價、日期與蓋章。"
       }
     ],
-    "note": "請購門檻。"
+    "note": "查收據應載明事項。"
   },
   {
     "id": "q05",
-    "query": "辦活動訂餐盒，一個人的預算上限是多少？",
+    "query": "熱感紙發票核銷時要注意什麼？",
     "answerable": true,
-    "style": "paraphrase",
+    "style": "direct",
     "evidence": [
       {
         "document_title": "計畫與活動經費核銷注意事項",
-        "quote": "活動便當每人每餐以一百元為上限"
+        "quote": "熱感應紙列印的發票容易褪色，請另影印一份併同正本送件。"
       }
     ],
-    "note": "以餐盒代稱便當。"
+    "note": "查熱感應紙憑證的處理。"
   },
   {
     "id": "q06",
-    "query": "外聘講師和校內老師的鐘點費各是多少？",
+    "query": "核銷單被打回來，通常是哪些地方出了問題？",
     "answerable": true,
-    "style": "direct",
+    "style": "paraphrase",
     "evidence": [
       {
         "document_title": "計畫與活動經費核銷注意事項",
-        "quote": "外聘講師鐘點費每節二千元，校內教師擔任講師每節一千元。"
+        "quote": "常見退件原因包括缺少簽到表、發票抬頭或統一編號錯誤，以及支出日期落在活動期間之外。"
       }
     ],
-    "note": "講師鐘點費標準。"
+    "note": "以口語改寫常見退件原因。"
   },
   {
     "id": "q07",
-    "query": "家長通知一定要寫哪些欄位？",
+    "query": "寫給家長的通知裡，活動幾點開始要用哪種時間寫法？",
     "answerable": true,
     "style": "direct",
     "evidence": [
       {
         "document_title": "家長通知撰寫範本",
-        "quote": "每則通知都要包含主旨、日期與時間、地點、適用對象、家長需配合事項、回覆期限與聯絡窗口。"
+        "quote": "時間採二十四小時制，避免家長混淆上午與下午。"
       }
     ],
-    "note": "通知必備欄位。"
+    "note": "查通知的時間格式。"
   },
   {
     "id": "q08",
-    "query": "通知發出去後才發現寫錯了，該怎麼處理？",
+    "query": "遇到臨時停課要告訴家長，是各班導師自己發訊息嗎？",
     "answerable": true,
     "style": "paraphrase",
     "evidence": [
       {
         "document_title": "家長通知撰寫範本",
-        "quote": "需要更正時，應另發一則更正通知，並在主旨開頭標示更正二字。"
+        "quote": "停課、傳染病或校園安全事件的通知，由學生事務主任指定單一發言窗口統一發布。"
       }
     ],
-    "note": "核准後需更正的做法。"
+    "note": "以情境改寫緊急通知的發布權責。"
   },
   {
     "id": "q09",
-    "query": "老師請事假要提前幾天申請？",
+    "query": "老師比預定時間早回到學校，需要辦什麼手續？",
     "answerable": true,
-    "style": "direct",
+    "style": "paraphrase",
     "evidence": [
       {
         "document_title": "教師請假與調代課規則",
-        "quote": "事假應至少提前三個工作日申請。"
+        "quote": "教師提前返校應向人事室辦理銷假，已安排的代課由教學組通知取消。"
       }
     ],
-    "note": "事假申請時限。"
+    "note": "以口語改寫提前返校銷假。"
   },
   {
     "id": "q10",
-    "query": "病假請幾天以上要附醫生證明？",
+    "query": "幫忙代課的老師，上完課要留下什麼紀錄才領得到錢？",
     "answerable": true,
     "style": "direct",
     "evidence": [
       {
         "document_title": "教師請假與調代課規則",
-        "quote": "病假每學年以二十八天為限，連續三天以上須檢附就醫證明。"
+        "quote": "代課教師應在課後於班級日誌簽名作為核發依據。"
       }
     ],
-    "note": "就醫證明門檻。"
+    "note": "查代課鐘點費的核發依據。"
   },
   {
     "id": "q11",
-    "query": "開完會之後，紀錄初稿多久內要交給主席？",
-    "answerable": true,
-    "style": "direct",
-    "evidence": [
-      {
-        "document_title": "會議紀錄格式與追蹤方式",
-        "quote": "紀錄人員應於會後三個工作日內完成初稿，送主席確認。"
-      }
-    ],
-    "note": "初稿期限。"
-  },
-  {
-    "id": "q12",
-    "query": "開過會的紀錄要留幾年？",
+    "query": "上次會議交辦的事一直拖著沒做完，拖幾次會往上呈報？",
     "answerable": true,
     "style": "paraphrase",
     "evidence": [
       {
         "document_title": "會議紀錄格式與追蹤方式",
-        "quote": "紀錄定稿後由文書組以學年度與會議類別歸檔，保存期限為五年。"
+        "quote": "同一項目連續逾期兩次時，召集單位應提報校務主管會議協調人力或資源。"
       }
     ],
-    "note": "以留存年限詢問歸檔保存期限。"
+    "note": "以口語改寫決議逾期提報條件。"
+  },
+  {
+    "id": "q12",
+    "query": "想看列為限閱的會議資料，可以帶回辦公室影印嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "經總務主任同意後在文書組查看，不得影印或拍照攜出。"
+      }
+    ],
+    "note": "查限閱紀錄的調閱限制。"
   },
   {
     "id": "q13",
-    "query": "學校停車位要怎麼申請？",
+    "query": "學生帶手機到校，上課時間要怎麼保管？",
     "answerable": false,
     "style": "unanswerable",
     "evidence": [],
-    "note": "校園相關，但 5 份文件都未涵蓋停車管理。"
+    "note": "手機使用管理未涵蓋於任何文件。"
   },
   {
     "id": "q14",
-    "query": "學生段考成績想申請複查要找誰？",
+    "query": "校友的畢業證書弄丟了，可以回學校申請補發嗎？",
     "answerable": false,
     "style": "unanswerable",
     "evidence": [],
-    "note": "校園相關，但 5 份文件都未涵蓋成績複查。"
+    "note": "畢業證書補發未涵蓋於任何文件。"
   },
   {
     "id": "q15",
-    "query": "教室的投影機壞了要怎麼報修？",
+    "query": "段考成績登錄錯誤，老師要走什麼程序更正？",
     "answerable": false,
     "style": "unanswerable",
     "evidence": [],
-    "note": "校園相關，但 5 份文件都未涵蓋設備報修。"
+    "note": "成績更正程序未涵蓋於任何文件。"
   }
 ]

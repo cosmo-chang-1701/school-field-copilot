@@ -134,5 +134,185 @@
     "style": "unanswerable",
     "evidence": [],
     "note": "與校務文件無關。"
+  },
+  {
+    "id": "c13",
+    "query": "校外教學申請表最晚幾天前要送件？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "帶隊教師應於出發日二十一天前送出校外教學申請表。"
+      }
+    ],
+    "note": "一般案件的送件期限。"
+  },
+  {
+    "id": "c14",
+    "query": "帶低年級出去玩，一個大人可以顧幾個小孩？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "隨隊人員與學生的比例以一比十五為原則，低年級或水域活動應提高為一比八。"
+      }
+    ],
+    "note": "隨隊人力比例，改用口語說法。"
+  },
+  {
+    "id": "c15",
+    "query": "校外教學要收家長同意書，什麼時候發、什麼時候收？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "帶隊教師應在出發日十天前發出家長同意書，並在出發日三天前收齊。"
+      }
+    ],
+    "note": "同意書發放與回收期限。"
+  },
+  {
+    "id": "c16",
+    "query": "買東西超過多少錢要先寫請購單？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "單筆支出超過三千元時，應事先填寫請購單"
+      }
+    ],
+    "note": "請購門檻。"
+  },
+  {
+    "id": "c17",
+    "query": "辦活動訂餐盒，一個人的預算上限是多少？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "活動便當每人每餐以一百元為上限"
+      }
+    ],
+    "note": "以餐盒代稱便當。"
+  },
+  {
+    "id": "c18",
+    "query": "外聘講師和校內老師的鐘點費各是多少？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "外聘講師鐘點費每節二千元，校內教師擔任講師每節一千元。"
+      }
+    ],
+    "note": "講師鐘點費標準。"
+  },
+  {
+    "id": "c19",
+    "query": "家長通知一定要寫哪些欄位？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "每則通知都要包含主旨、日期與時間、地點、適用對象、家長需配合事項、回覆期限與聯絡窗口。"
+      }
+    ],
+    "note": "通知必備欄位。"
+  },
+  {
+    "id": "c20",
+    "query": "通知發出去後才發現寫錯了，該怎麼處理？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "需要更正時，應另發一則更正通知，並在主旨開頭標示更正二字。"
+      }
+    ],
+    "note": "核准後需更正的做法。"
+  },
+  {
+    "id": "c21",
+    "query": "老師請事假要提前幾天申請？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "事假應至少提前三個工作日申請。"
+      }
+    ],
+    "note": "事假申請時限。"
+  },
+  {
+    "id": "c22",
+    "query": "病假請幾天以上要附醫生證明？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "病假每學年以二十八天為限，連續三天以上須檢附就醫證明。"
+      }
+    ],
+    "note": "就醫證明門檻。"
+  },
+  {
+    "id": "c23",
+    "query": "開完會之後，紀錄初稿多久內要交給主席？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "紀錄人員應於會後三個工作日內完成初稿，送主席確認。"
+      }
+    ],
+    "note": "初稿期限。"
+  },
+  {
+    "id": "c24",
+    "query": "開過會的紀錄要留幾年？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "紀錄定稿後由文書組以學年度與會議類別歸檔，保存期限為五年。"
+      }
+    ],
+    "note": "以留存年限詢問歸檔保存期限。"
+  },
+  {
+    "id": "c25",
+    "query": "學校停車位要怎麼申請？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "校園相關，但 5 份文件都未涵蓋停車管理。"
+  },
+  {
+    "id": "c26",
+    "query": "學生段考成績想申請複查要找誰？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "校園相關，但 5 份文件都未涵蓋成績複查。"
+  },
+  {
+    "id": "c27",
+    "query": "教室的投影機壞了要怎麼報修？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "校園相關，但 5 份文件都未涵蓋設備報修。"
   }
 ]
