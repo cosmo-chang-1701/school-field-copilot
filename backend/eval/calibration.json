@@ -314,5 +314,185 @@
     "style": "unanswerable",
     "evidence": [],
     "note": "校園相關，但 5 份文件都未涵蓋設備報修。"
+  },
+  {
+    "id": "c28",
+    "query": "出遊要跟同學收錢，收據由哪個單位開？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "向學生收取費用時，應由總務處出納組開立收據"
+      }
+    ],
+    "note": "查收費收據的開立單位。"
+  },
+  {
+    "id": "c29",
+    "query": "寫校外參訪的安全計畫時，裡面一定要交代哪些事情？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "安全維護計畫須列出緊急聯絡方式、最近的醫療院所、雨天備案，以及需要特別照護學生的協助方式。"
+      }
+    ],
+    "note": "以改寫方式查安全維護計畫內容。"
+  },
+  {
+    "id": "c30",
+    "query": "戶外教學回來後，活動相片可以直接貼到網路上嗎？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "照片公開前須確認家長已同意肖像使用，未同意者應遮蔽或不予刊登。"
+      }
+    ],
+    "note": "以改寫方式查照片公開的肖像同意。"
+  },
+  {
+    "id": "c31",
+    "query": "拿去報帳的收據上面，需要寫清楚哪些項目？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "收據須載明廠商名稱、品名、數量、單價、總價、日期與蓋章。"
+      }
+    ],
+    "note": "查收據應載明事項。"
+  },
+  {
+    "id": "c32",
+    "query": "熱感紙發票核銷時要注意什麼？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "熱感應紙列印的發票容易褪色，請另影印一份併同正本送件。"
+      }
+    ],
+    "note": "查熱感應紙憑證的處理。"
+  },
+  {
+    "id": "c33",
+    "query": "核銷單被打回來，通常是哪些地方出了問題？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "常見退件原因包括缺少簽到表、發票抬頭或統一編號錯誤，以及支出日期落在活動期間之外。"
+      }
+    ],
+    "note": "以口語改寫常見退件原因。"
+  },
+  {
+    "id": "c34",
+    "query": "寫給家長的通知裡，活動幾點開始要用哪種時間寫法？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "時間採二十四小時制，避免家長混淆上午與下午。"
+      }
+    ],
+    "note": "查通知的時間格式。"
+  },
+  {
+    "id": "c35",
+    "query": "遇到臨時停課要告訴家長，是各班導師自己發訊息嗎？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "停課、傳染病或校園安全事件的通知，由學生事務主任指定單一發言窗口統一發布。"
+      }
+    ],
+    "note": "以情境改寫緊急通知的發布權責。"
+  },
+  {
+    "id": "c36",
+    "query": "老師比預定時間早回到學校，需要辦什麼手續？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "教師提前返校應向人事室辦理銷假，已安排的代課由教學組通知取消。"
+      }
+    ],
+    "note": "以口語改寫提前返校銷假。"
+  },
+  {
+    "id": "c37",
+    "query": "幫忙代課的老師，上完課要留下什麼紀錄才領得到錢？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "代課教師應在課後於班級日誌簽名作為核發依據。"
+      }
+    ],
+    "note": "查代課鐘點費的核發依據。"
+  },
+  {
+    "id": "c38",
+    "query": "上次會議交辦的事一直拖著沒做完，拖幾次會往上呈報？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "同一項目連續逾期兩次時，召集單位應提報校務主管會議協調人力或資源。"
+      }
+    ],
+    "note": "以口語改寫決議逾期提報條件。"
+  },
+  {
+    "id": "c39",
+    "query": "想看列為限閱的會議資料，可以帶回辦公室影印嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "經總務主任同意後在文書組查看，不得影印或拍照攜出。"
+      }
+    ],
+    "note": "查限閱紀錄的調閱限制。"
+  },
+  {
+    "id": "c40",
+    "query": "學生帶手機到校，上課時間要怎麼保管？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "手機使用管理未涵蓋於任何文件。"
+  },
+  {
+    "id": "c41",
+    "query": "校友的畢業證書弄丟了，可以回學校申請補發嗎？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "畢業證書補發未涵蓋於任何文件。"
+  },
+  {
+    "id": "c42",
+    "query": "段考成績登錄錯誤，老師要走什麼程序更正？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "成績更正程序未涵蓋於任何文件。"
   }
 ]
