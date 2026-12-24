@@ -42,7 +42,7 @@ def _assert_item_shape(q: dict) -> None:
 
 @pytest.mark.parametrize(
     ("items", "prefix", "total", "answerable"),
-    [(DATASET, "q", 15, 12), (CALIBRATION, "c", 42, 32)],
+    [(DATASET, "q", 15, 12), (CALIBRATION, "c", 57, 44)],
 )
 def test_structure(
     items: list[dict], prefix: str, total: int, answerable: int
