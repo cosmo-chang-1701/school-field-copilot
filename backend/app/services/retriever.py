@@ -1,6 +1,6 @@
 """檢索服務。
 
-職責：定義 Retriever Protocol，實作字元 n-gram 與 BM25 混合檢索。
+職責：定義 Retriever Protocol，實作字元 1／2／3-gram 與 BM25 混合檢索。
 規格章節：第 5.2 節
 實作里程碑：M1
 """
@@ -39,6 +39,8 @@ _QUESTION_WORDS = (
 _QUESTION_PATTERN = re.compile(
     "|".join(map(re.escape, sorted(_QUESTION_WORDS, key=len, reverse=True)))
 )
+# 單字評分略過的通用功能字（查詢與索引皆略過），不放業務詞彙。
+_FUNCTION_CHARS = frozenset("的一是在有和就不人都個上也到說要會著看好這以及可能了嗎呢")
 
 
 @dataclass(frozen=True)
@@ -80,18 +82,26 @@ def _segments(text: str) -> list[str]:
 
 
 def _segment_ngrams(segments: Iterable[str], n: int) -> list[str]:
-    """在各片段內取 n-gram，不跨片段。"""
-    return [gram for segment in segments for gram in char_ngrams(segment, n)]
+    """在各片段內取 n-gram，不跨片段；單字另略過功能字。"""
+    grams = [gram for segment in segments for gram in char_ngrams(segment, n)]
+    if n == 1:
+        return [gram for gram in grams if gram not in _FUNCTION_CHARS]
+    return grams
 
 
-def query_terms(query: str) -> set[str]:
-    """查詢移除疑問詞後的 2-gram 與 3-gram 聯集。"""
+def _query_segments(query: str) -> list[str]:
+    """查詢的片段清單，疑問詞已移除。"""
     # 在疑問詞處切開，避免前後文字黏成假 n-gram。
-    segments = [
+    return [
         part
         for segment in _segments(query)
         for part in _QUESTION_PATTERN.split(segment)
     ]
+
+
+def query_terms(query: str) -> set[str]:
+    """查詢移除疑問詞後的 2-gram 與 3-gram 聯集。"""
+    segments = _query_segments(query)
     return set(_segment_ngrams(segments, 2)) | set(_segment_ngrams(segments, 3))
 
 
@@ -143,7 +153,7 @@ class _NgramIndex:
 
 
 class NgramBM25Retriever:
-    """純記憶體的字元 2-gram／3-gram BM25 混合檢索器。"""
+    """純記憶體的字元 1／2／3-gram BM25 混合檢索器。"""
 
     def __init__(
         self,
@@ -151,15 +161,16 @@ class NgramBM25Retriever:
         *,
         k1: float = 1.2,
         b: float = 0.5,
-        bigram_weight: float = 0.7,
+        weights: tuple[float, float, float] = (0.3, 0.5, 0.2),
     ) -> None:
-        """以章節路徑加內文建立索引。"""
+        """以章節路徑加內文建立索引；weights 依序為 1、2、3-gram 權重。"""
         self._chunks = tuple(chunks)
-        self._bigram_weight = bigram_weight
+        self._weights = weights
         documents = [
             _segments(f"{chunk.section_path}\n{chunk.content}")
             for chunk in self._chunks
         ]
+        self._unigrams = _NgramIndex(documents, 1, k1=k1, b=b)
         self._bigrams = _NgramIndex(documents, 2, k1=k1, b=b)
         self._trigrams = _NgramIndex(documents, 3, k1=k1, b=b)
 
@@ -169,15 +180,24 @@ class NgramBM25Retriever:
             raise ValueError("top_k 必須大於或等於 1")
         # 排序讓結果不受 PYTHONHASHSEED 影響。
         terms = sorted(query_terms(query))
+        characters = sorted(set(_segment_ngrams(_query_segments(query), 1)))
+        unigram_scores = self._unigrams.scores(characters)
         bigram_scores = self._bigrams.scores([t for t in terms if len(t) == 2])
         trigram_scores = self._trigrams.scores([t for t in terms if len(t) == 3])
+        unigram_weight, bigram_weight, trigram_weight = self._weights
 
         hits: list[SearchHit] = []
-        for chunk, bigram, trigram in zip(
-            self._chunks, bigram_scores, trigram_scores
+        for chunk, unigram, bigram, trigram in zip(
+            self._chunks, unigram_scores, bigram_scores, trigram_scores
         ):
             score = round(
-                self._bigram_weight * bigram + (1 - self._bigram_weight) * trigram,
+                math.fsum(
+                    (
+                        unigram_weight * unigram,
+                        bigram_weight * bigram,
+                        trigram_weight * trigram,
+                    )
+                ),
                 10,
             )
             if score > 0:
