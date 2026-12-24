@@ -30,8 +30,8 @@ DB_PATH: Path = Path(
 )
 
 # 檢索門檻（由 `python backend/eval/run_eval.py --calibrate` 依校準集決定）
-RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.125)
-RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.178)
+RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.724)
+RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.885)
 RETRIEVAL_TOP_K: int = _env_int("RETRIEVAL_TOP_K", 3)
 
 # 重排序（本機 cross-encoder）

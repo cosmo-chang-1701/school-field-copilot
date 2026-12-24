@@ -35,6 +35,8 @@ from app.services.retriever import SearchHit  # noqa: E402
 RECALL_TOP_K = 3
 MIN_RECALL = 0.85
 MIN_CITATION_VALIDITY = 1.0
+# 已取消的作答率內部門檻，只用於報告說明，不參與任何 gate。
+FORMER_MIN_ANSWER_RATE = 0.75
 # 取 logit 前的分數夾限，避免 0 或 1 造成無限大。
 SCORE_EPSILON = 1e-9
 
@@ -340,6 +342,11 @@ def _percent(value: float | None) -> str:
 def render_report(report: EvalReport) -> str:
     """將評估結果轉為 Markdown。"""
     hard = report.hard_metrics
+    former_status = (
+        "本版達到該值。"
+        if report.metrics.answer_rate >= FORMER_MIN_ANSWER_RATE
+        else "本版仍低於該值。"
+    )
     lines = [
         "# 檢索與引文評估報告",
         "",
@@ -401,7 +408,8 @@ def render_report(report: EvalReport) -> str:
         "## 困難題（不設門檻）",
         "",
         "`hard.json` 是口語化的原始題目，只用來呈現檢索的限制，"
-        "不影響驗收結果，也不用於任何調整。",
+        "不影響驗收結果，也不用於決定門檻；其中原校準題的分數曾促成加入單字評分，"
+        "因此這裡的 Recall@3 不是獨立量測。",
         "",
         "| 指標 | 實測 |",
         "| :-- | :-- |",
@@ -422,6 +430,9 @@ def render_report(report: EvalReport) -> str:
         "其中只重排少量候選段落會漏掉正解，因此改為重排序所有字面分數大於 0 的段落；"
         "拒答未達標的部分沒有另作針對性修改。第三版驗收題併入校準集。",
         "- 本版為第四次驗收嘗試，通過與否的參考價值低於一次通過。",
+        f"- 可答題作答率原設內部門檻 {FORMER_MIN_ANSWER_RATE}，"
+        "因當時的字面檢索無法在拒答全對的前提下達到而取消，改為只報告；"
+        f"{former_status}",
         "- 本版驗收題在檢索權重與門檻公式定案後，由看不到檢索器與分數的作者另出。",
         "- 作答率偏低代表本系統寧可拒答，部分文件有依據的問題也會被拒答。",
         "- 題數少，單一題目就會明顯影響比例。",
@@ -431,6 +442,7 @@ def render_report(report: EvalReport) -> str:
         "- 候選仍來自字面檢索，字面分數為 0 的段落無法靠重排序找回。",
         "- 主題相近但文件未載明細節的問題，可能未被拒答。",
         "- 引文有效只代表引文出自原文，不代表該句回答了問題。",
+        "- 引文是從分塊逐字抽取，引文有效率主要用於防程式錯誤，不代表回答品質。",
         "",
     ]
     return "\n".join(lines)

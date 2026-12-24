@@ -27,3 +27,6 @@ include = ["app*", "mcp_server*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "model: 需要本機已快取重排序模型",
+]
