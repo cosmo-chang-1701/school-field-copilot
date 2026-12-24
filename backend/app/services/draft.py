@@ -4,3 +4,440 @@
 規格章節：第 5.4 節
 實作里程碑：M2
 """
+
+import json
+import re
+import sqlite3
+import unicodedata
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from app import db
+from app.models import (
+    AuditEntry,
+    Citation,
+    DraftCreate,
+    DraftDetail,
+    DraftStatus,
+    DraftSummary,
+    DraftType,
+    DraftUpdate,
+    ExportRequest,
+    ExportResult,
+    GlossaryReplacement,
+    RiskLevel,
+    SourceDocument,
+)
+from app.services import qa
+from app.services.errors import ConflictError, InvalidInputError, NotFoundError
+from app.services.reranker import RerankingRetriever
+from app.services.retriever import Retriever
+
+_ENTITY = "draft"
+
+
+@dataclass(frozen=True)
+class _Template:
+    """一種草稿類型的範本設定。"""
+
+    name: str
+    opening: str
+    date_label: str
+    location_label: str
+    audience_label: str
+    question: str
+
+
+_TEMPLATES: dict[DraftType, _Template] = {
+    "parent_notice": _Template(
+        name="家長通知",
+        opening="親愛的家長您好，以下事項敬請留意與配合。",
+        date_label="日期",
+        location_label="地點",
+        audience_label="適用對象",
+        question="家長通知要包含哪些必備欄位？",
+    ),
+    "activity_record": _Template(
+        name="活動紀錄",
+        opening="本次活動辦理情形紀錄如下。",
+        date_label="活動日期",
+        location_label="活動地點",
+        audience_label="參與對象",
+        question="活動結束後要繳交哪些成果紀錄？",
+    ),
+    "weekly_summary": _Template(
+        name="週報摘要",
+        opening="本週重點工作摘要如下。",
+        date_label="期間",
+        location_label="地點",
+        audience_label="分送對象",
+        question="會議決議要怎麼追蹤？",
+    ),
+}
+
+
+def risk_level_for(draft_type: DraftType) -> RiskLevel:
+    """家長通知為高風險，其餘為低風險。"""
+    return "high" if draft_type == "parent_notice" else "low"
+
+
+def apply_glossary(
+    text: str, terms: Sequence[tuple[str, str]]
+) -> tuple[str, list[GlossaryReplacement]]:
+    """以單一正則掃描一次做術語替換；紀錄依來源詞首次出現順序。"""
+    mapping = {source: target for source, target in terms if source}
+    if not mapping:
+        return text, []
+    pattern = re.compile(
+        "|".join(re.escape(source) for source in sorted(mapping, key=len, reverse=True))
+    )
+    counts: dict[str, int] = {}
+
+    def replace(match: re.Match[str]) -> str:
+        """記下次數並回傳目標詞。"""
+        source = match[0]
+        counts[source] = counts.get(source, 0) + 1
+        return mapping[source]
+
+    replaced = pattern.sub(replace, text)
+    return replaced, [
+        GlossaryReplacement(from_term=source, to=mapping[source], count=count)
+        for source, count in counts.items()
+    ]
+
+
+def _one_line(value: str) -> str:
+    """將欄位內的換行壓成空格。"""
+    return " ".join(part.strip() for part in value.splitlines() if part.strip())
+
+
+def build_skeleton(data: DraftCreate) -> str:
+    """由結構化欄位組出內文骨架；空欄位整行（或整節）省略。"""
+    template = _TEMPLATES[data.draft_type]
+    title = _one_line(data.title) or template.name
+    blocks = [f"# {title}", template.opening]
+
+    fields = (
+        (template.date_label, data.date),
+        (template.location_label, data.location),
+        (template.audience_label, data.audience),
+    )
+    lines = [f"- {label}：{_one_line(v)}" for label, v in fields if _one_line(v)]
+    if lines:
+        blocks.append("\n".join(lines))
+
+    points = [f"- {_one_line(point)}" for point in data.points if _one_line(point)]
+    if points:
+        blocks += ["## 事項說明", "\n".join(points)]
+    if contact := _one_line(data.contact):
+        blocks += ["## 聯絡窗口", contact]
+    return "\n\n".join(blocks)
+
+
+def _find_references(
+    conn: sqlite3.Connection,
+    draft_type: DraftType,
+    title: str,
+    retriever: Retriever | None,
+) -> list[Citation]:
+    """以類型問題與主題問題取得參考引文，去除重複；拒答時沒有引文。"""
+    if retriever is None:
+        retriever = RerankingRetriever.from_connection(conn)
+    queries = (
+        (_TEMPLATES[draft_type].question, 1),
+        (f"{title}需要注意哪些規定？", 2),
+    )
+    references: dict[tuple[int, str], Citation] = {}
+    for query, limit in queries:
+        answer = qa.build_answer(conn, query, retriever=retriever)
+        for citation in answer.citations[:limit]:
+            references.setdefault((citation.chunk_id, citation.quote), citation)
+    return list(references.values())
+
+
+def _append_references(body: str, references: Sequence[Citation]) -> str:
+    """附加參考依據；引文維持逐字原文，不做術語替換。"""
+    if not references:
+        return body
+    lines = "\n".join(
+        f"- 「{item.quote}」（出處：{item.section_path}）" for item in references
+    )
+    return f"{body}\n\n## 參考依據\n\n{lines}"
+
+
+def create_draft(
+    conn: sqlite3.Connection,
+    data: DraftCreate,
+    *,
+    role: str = "teacher",
+    retriever: Retriever | None = None,
+) -> DraftDetail:
+    """生成範本草稿並寫入資料庫；檢索在交易外完成。"""
+    terms = [
+        (row["source_term"], row["target_term"])
+        for row in conn.execute("SELECT source_term, target_term FROM glossary")
+    ]
+    body, replacements = apply_glossary(build_skeleton(data), terms)
+    raw_title = _one_line(data.title) or _TEMPLATES[data.draft_type].name
+    title, _ = apply_glossary(raw_title, terms)
+    references = _find_references(conn, data.draft_type, title, retriever)
+    document_ids = list(dict.fromkeys(item.document_id for item in references))
+
+    now = db.utc_now()
+    with db.transaction(conn):
+        draft_id = conn.execute(
+            "INSERT INTO drafts (title, draft_type, risk_level, input_payload_json,"
+            " content, source_document_ids_json, glossary_replacements_json, status,"
+            " created_by_role, is_seed, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, 0, ?, ?)",
+            (
+                title,
+                data.draft_type,
+                risk_level_for(data.draft_type),
+                db.dumps(data.model_dump(exclude={"draft_type"})),
+                _append_references(body, references),
+                db.dumps(document_ids),
+                db.dumps([item.model_dump(by_alias=True) for item in replacements]),
+                role,
+                now,
+                now,
+            ),
+        ).lastrowid
+        _audit(conn, draft_id, "create", role)
+        return get_draft(conn, draft_id)
+
+
+def _fetch(conn: sqlite3.Connection, draft_id: int) -> sqlite3.Row:
+    """讀取草稿列；不存在時拋出 NotFoundError。"""
+    row = conn.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
+    if row is None:
+        raise NotFoundError("DRAFT_NOT_FOUND", "找不到指定的草稿。")
+    return row
+
+
+def list_drafts(
+    conn: sqlite3.Connection, *, status: DraftStatus | None = None
+) -> list[DraftSummary]:
+    """列出草稿，新到舊；可依狀態篩選。"""
+    rows = conn.execute(
+        "SELECT id, title, draft_type, risk_level, status, created_by_role, is_seed,"
+        " created_at, updated_at FROM drafts WHERE ?1 IS NULL OR status = ?1"
+        " ORDER BY updated_at DESC, id DESC",
+        (status,),
+    ).fetchall()
+    return [DraftSummary(**dict(row)) for row in rows]
+
+
+def get_draft(conn: sqlite3.Connection, draft_id: int) -> DraftDetail:
+    """讀取草稿完整內容，含引用文件與稽核紀錄。"""
+    row = dict(_fetch(conn, draft_id))
+    sources: list[SourceDocument] = []
+    for document_id in json.loads(row.pop("source_document_ids_json")):
+        document = conn.execute(
+            "SELECT id, title FROM documents WHERE id = ?", (document_id,)
+        ).fetchone()
+        if document is not None:
+            sources.append(SourceDocument(**dict(document)))
+    audit = conn.execute(
+        "SELECT action, actor_role, note, created_at FROM audit_log"
+        " WHERE entity_type = ? AND entity_id = ? ORDER BY created_at, id",
+        (_ENTITY, draft_id),
+    ).fetchall()
+    return DraftDetail(
+        input_payload=json.loads(row.pop("input_payload_json")),
+        glossary_replacements=json.loads(row.pop("glossary_replacements_json")),
+        source_documents=sources,
+        audit_log=[AuditEntry(**dict(entry)) for entry in audit],
+        **row,
+    )
+
+
+def _audit(
+    conn: sqlite3.Connection, draft_id: int, action: str, role: str, note: str = ""
+) -> None:
+    """寫入一筆草稿稽核紀錄。"""
+    db.write_audit(
+        conn,
+        entity_type=_ENTITY,
+        entity_id=draft_id,
+        action=action,
+        actor_role=role,
+        note=note,
+    )
+
+
+def _set_status(
+    conn: sqlite3.Connection, draft_id: int, status: DraftStatus
+) -> None:
+    """更新草稿狀態與更新時間。"""
+    conn.execute(
+        "UPDATE drafts SET status = ?, updated_at = ? WHERE id = ?",
+        (status, db.utc_now(), draft_id),
+    )
+
+
+def _require_status(row: sqlite3.Row, *allowed: DraftStatus) -> None:
+    """目前狀態不在允許清單時拋出 INVALID_TRANSITION。"""
+    if row["status"] not in allowed:
+        raise ConflictError("INVALID_TRANSITION", "目前的草稿狀態不允許此操作。")
+
+
+def update_draft(
+    conn: sqlite3.Connection, draft_id: int, data: DraftUpdate, *, role: str
+) -> DraftDetail:
+    """編輯草稿標題與內文，狀態回到 draft。"""
+    with db.transaction(conn):
+        if _fetch(conn, draft_id)["status"] not in ("draft", "rejected"):
+            raise ConflictError("DRAFT_NOT_EDITABLE", "目前的草稿狀態不可編輯。")
+        conn.execute(
+            "UPDATE drafts SET title = ?, content = ? WHERE id = ?",
+            (data.title, data.content, draft_id),
+        )
+        _set_status(conn, draft_id, "draft")
+        _audit(conn, draft_id, "edit", role)
+        return get_draft(conn, draft_id)
+
+
+def submit_draft(conn: sqlite3.Connection, draft_id: int, *, role: str) -> DraftDetail:
+    """送交主管審核。"""
+    with db.transaction(conn):
+        _require_status(_fetch(conn, draft_id), "draft", "rejected")
+        _set_status(conn, draft_id, "pending_review")
+        _audit(conn, draft_id, "submit", role)
+        return get_draft(conn, draft_id)
+
+
+def confirm_draft(conn: sqlite3.Connection, draft_id: int, *, role: str) -> DraftDetail:
+    """低風險草稿自評確認；高風險草稿一律須主管核准。"""
+    with db.transaction(conn):
+        row = _fetch(conn, draft_id)
+        if row["risk_level"] == "high":
+            raise ConflictError(
+                "DRAFT_REQUIRES_APPROVAL", "高風險草稿須送主管核准，不可自評確認。"
+            )
+        _require_status(row, "draft")
+        _set_status(conn, draft_id, "self_confirmed")
+        _audit(conn, draft_id, "self_confirm", role)
+        return get_draft(conn, draft_id)
+
+
+def approve_draft(
+    conn: sqlite3.Connection, draft_id: int, *, role: str, note: str = ""
+) -> DraftDetail:
+    """核准待審草稿；角色權限由呼叫端檢查。"""
+    with db.transaction(conn):
+        _require_status(_fetch(conn, draft_id), "pending_review")
+        _set_status(conn, draft_id, "approved")
+        _audit(conn, draft_id, "approve", role, note)
+        return get_draft(conn, draft_id)
+
+
+def reject_draft(
+    conn: sqlite3.Connection, draft_id: int, *, role: str, note: str
+) -> DraftDetail:
+    """退回待審草稿，備註必填；角色權限由呼叫端檢查。"""
+    with db.transaction(conn):
+        _require_status(_fetch(conn, draft_id), "pending_review")
+        if not note.strip():
+            raise InvalidInputError("REJECT_NOTE_REQUIRED", "退回草稿必須填寫備註。")
+        _set_status(conn, draft_id, "rejected")
+        _audit(conn, draft_id, "reject", role, note)
+        return get_draft(conn, draft_id)
+
+
+def _md_filename(title: str, draft_id: int) -> str:
+    """移除檔名不可用字元與控制字元；清空時改用編號。"""
+    name = "".join(
+        char
+        for char in title
+        if char not in '\\/:*?"<>|' and not unicodedata.category(char).startswith("C")
+    ).strip(" .")
+    return f"{name or f'draft-{draft_id}'}.md"
+
+
+def export_draft(
+    conn: sqlite3.Connection, draft_id: int, data: ExportRequest, *, role: str
+) -> ExportResult:
+    """匯出已放行的草稿；只有首次匯出寫稽核並計省時。"""
+    with db.transaction(conn):
+        row = _fetch(conn, draft_id)
+        if row["status"] not in ("approved", "self_confirmed", "exported"):
+            raise ConflictError(
+                "DRAFT_NOT_APPROVED", "草稿尚未核准或確認，不可匯出。"
+            )
+        payload: dict[str, object] = {"draft_id": draft_id, "format": data.format}
+        if row["status"] != "exported":
+            payload["saved_minutes"] = data.saved_minutes
+            _set_status(conn, draft_id, "exported")
+            _audit(conn, draft_id, "export", role)
+        db.write_event(conn, event_type="draft_exported", role=role, payload=payload)
+
+    is_markdown = data.format == "md"
+    return ExportResult(
+        draft_id=draft_id,
+        format=data.format,
+        filename=_md_filename(row["title"], draft_id) if is_markdown else None,
+        content=row["content"] if is_markdown else to_line_text(row["content"]),
+        status="exported",
+    )
+
+
+# 反引號圍欄的 info string 不含反引號，單行 ```文字``` 不是圍欄。
+_FENCE_LINE_RE = re.compile(r"^\s*(?:```[^`]*|~~~.*)$")
+_RULE_LINE_RE = re.compile(r"^\s*([-*_])(?:[ \t]*\1){2,}\s*$")
+_QUOTE_RE = re.compile(r"^\s*(?:>[ \t]?)+")
+_HEADING_RE = re.compile(r"^\s*#{1,6}(?:[ \t]+|$)")
+_BULLET_RE = re.compile(r"^(\s*)[-*+][ \t]+")
+# 連結文字允許一層中括號，網址允許一層括號。
+_LINK_RE = re.compile(
+    r"(!?)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
+    r"\(\s*((?:[^()\s]|\([^()\s]*\))+)(?:\s+\"[^\"]*\")?\s*\)"
+)
+_URL_RE = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()+,;=%]+")
+_EMPHASIS_RE = re.compile(r"\*\*|`")
+# __ 只移除成對者，以免破壞填寫用的底線。
+_UNDERLINE_RE = re.compile(r"__(?=[^_\s])((?:(?!__).)+)(?<=[^_\s])__")
+_URL_SLOT_RE = re.compile("\0(\\d+)\0")
+
+
+def _link_text(match: re.Match[str]) -> str:
+    """圖片只留替代文字；連結轉為「文字（網址）」。"""
+    image, text, url = match.groups()
+    if image:
+        return text
+    if not text or text in (url, url.removeprefix("mailto:")):
+        return text or url
+    return f"{text}（{url}）"
+
+
+def _strip_inline(line: str) -> str:
+    """移除行內標記；網址先以佔位符保護，避免其中的底線被移除。"""
+    urls: list[str] = []
+
+    def stash(match: re.Match[str]) -> str:
+        """收起網址；結尾落單的 __ 屬於外層標記，不算網址的一部分。"""
+        url, tail = match[0], ""
+        if url.endswith("__") and url.count("__") % 2:
+            url, tail = url[:-2], "__"
+        urls.append(url)
+        return f"\0{len(urls) - 1}\0{tail}"
+
+    line = _URL_RE.sub(stash, line.replace("\0", ""))
+    line = _UNDERLINE_RE.sub(r"\1", _EMPHASIS_RE.sub("", line))
+    return _URL_SLOT_RE.sub(lambda match: urls[int(match[1])], line)
+
+
+def to_line_text(markdown: str) -> str:
+    """將 Markdown 轉為適合 LINE 閱讀的純文字。"""
+    lines: list[str] = []
+    for line in markdown.splitlines():
+        line = _QUOTE_RE.sub("", line)
+        if _FENCE_LINE_RE.match(line) or _RULE_LINE_RE.match(line):
+            continue
+        line = _HEADING_RE.sub("", line)
+        line = _BULLET_RE.sub(r"\1・", line)
+        line = _LINK_RE.sub(_link_text, line)
+        line = _strip_inline(line).rstrip()
+        if line or (lines and lines[-1]):
+            lines.append(line)
+    return "\n".join(lines).strip("\n")
