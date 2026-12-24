@@ -12,13 +12,8 @@ from collections.abc import Mapping, Sequence
 
 from app import config, db
 from app.models import AnswerResult, AnswerSentence, Citation
-from app.services.retriever import (
-    Chunk,
-    NgramBM25Retriever,
-    Retriever,
-    SearchHit,
-    query_terms,
-)
+from app.services.reranker import RerankingRetriever
+from app.services.retriever import Chunk, Retriever, SearchHit, query_terms
 from app.services.text import char_ngrams, normalize_text, strip_punctuation
 
 REFUSAL_MESSAGE = (
@@ -27,9 +22,11 @@ REFUSAL_MESSAGE = (
 )
 
 _SENTENCE_RE = re.compile(r"[^。！？\n]*(?:[。！？][」』”）】]*|\n|$)")
+# 頓號後接數字時視為並列（如「一、二年級」「1、2 年級」），不當清單符號。
 _LIST_MARKER_RE = re.compile(
-    r"^\s*(?:[-*+•・]\s+|\d{1,2}[.)]\s+|\d{1,2}[、）]\s*"
-    r"|[（(][一二三四五六七八九十\d]{1,3}[）)]\s*|[一二三四五六七八九十]{1,3}、\s*)"
+    r"^\s*(?:[-*+•・]\s+|\d{1,2}[.)]\s+|\d{1,2}）\s*|\d{1,2}、(?!\s*\d)\s*"
+    r"|[（(][一二三四五六七八九十\d]{1,3}[）)]\s*"
+    r"|[一二三四五六七八九十]{1,3}、(?!\s*[二三四五六七八九十])\s*)"
 )
 _INLINE_MARKUP_RE = re.compile(r"\*\*|`")
 
@@ -134,11 +131,11 @@ def _select_quotes(
 def build_answer(
     conn: sqlite3.Connection, query: str, *, retriever: Retriever | None = None
 ) -> AnswerResult:
-    """以抽取式組裝回答查詢，只讀不寫；空白查詢拋出 ValueError。"""
-    if not query.strip():
-        raise ValueError("查詢不可為空白")
+    """以抽取式組裝回答查詢，只讀不寫；空白或只含標點符號時拋出 ValueError。"""
+    if not strip_punctuation(query):
+        raise ValueError("查詢不可為空白或只含標點符號")
     if retriever is None:
-        retriever = NgramBM25Retriever.from_connection(conn)
+        retriever = RerankingRetriever.from_connection(conn)
 
     hits = retriever.search(query, top_k=config.RETRIEVAL_TOP_K)
     top_score = hits[0].score if hits else 0.0
