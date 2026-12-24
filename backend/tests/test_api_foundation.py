@@ -233,12 +233,12 @@ def test_main_api_applies_role_and_cross_site_checks(
     """app.main 掛在 /api 下的路由都套用角色與跨站檢查。"""
     # 在路由副本上加探針，再以獨立模組重新執行 app.main 的組裝。
     monkeypatch.setattr(documents.router, "routes", list(documents.router.routes))
-    documents.router.add_api_route("/_probe", lambda: "ok", methods=["GET", "POST"])
+    documents.router.add_api_route("/_probe/x", lambda: "ok", methods=["GET", "POST"])
     spec = importlib.util.find_spec("app.main")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     probe = TestClient(module.app)
-    url = "/api/documents/_probe"
+    url = "/api/documents/_probe/x"
 
     assert probe.get(url).status_code == 200
     response = probe.get(url, headers={"X-Demo-Role": "x"})
