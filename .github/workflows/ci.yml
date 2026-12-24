@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e "backend[dev]"
-      # 需要重排序模型的測試在此自動略過，改由 eval.yml 執行。
+      # 需要重排序模型的測試在此自動略過；評估只在本機執行。
       - run: pytest backend/tests
 
   frontend:
