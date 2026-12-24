@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from app import db
+from app.services.kb import insert_document
 from app.services.retriever import Chunk, NgramBM25Retriever, query_terms
 
 
@@ -222,3 +224,24 @@ def test_scores_do_not_depend_on_hash_seed() -> None:
     }
 
     assert len(outputs) == 1
+
+
+def test_from_connection_skips_archived_documents() -> None:
+    """只載入未封存文件的分塊；待更新文件仍可檢索。"""
+    conn = db.connect(":memory:")
+    db.init_schema(conn)
+    for title, status in (("甲", "active"), ("乙", "archived"), ("丙", "needs_update")):
+        insert_document(
+            conn,
+            title=title,
+            category="測試",
+            published_date="2026-01-01",
+            owner_role="主任",
+            content="遺失收據時應填寫支出證明單。",
+            status=status,
+        )
+
+    hits = NgramBM25Retriever.from_connection(conn).search("收據", top_k=10)
+
+    assert [hit.chunk.document_title for hit in hits] == ["甲", "丙"]
+    conn.close()

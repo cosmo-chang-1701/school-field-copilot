@@ -7,6 +7,7 @@
 
 import math
 import re
+import sqlite3
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -173,6 +174,16 @@ class NgramBM25Retriever:
         self._unigrams = _NgramIndex(documents, 1, k1=k1, b=b)
         self._bigrams = _NgramIndex(documents, 2, k1=k1, b=b)
         self._trigrams = _NgramIndex(documents, 3, k1=k1, b=b)
+
+    @classmethod
+    def from_connection(cls, conn: sqlite3.Connection) -> "NgramBM25Retriever":
+        """載入未封存文件的所有分塊，依分塊 id 排序建立索引。"""
+        rows = conn.execute(
+            "SELECT c.id, c.document_id, d.title, c.section_path, c.chunk_index,"
+            " c.content FROM chunks c JOIN documents d ON d.id = c.document_id"
+            " WHERE d.status <> 'archived' ORDER BY c.id"
+        )
+        return cls([Chunk(*row) for row in rows])
 
     def search(self, query: str, top_k: int = 3) -> list[SearchHit]:
         """回傳分數大於 0 的前 top_k 筆，依分數遞減、chunk_id 遞增。"""
