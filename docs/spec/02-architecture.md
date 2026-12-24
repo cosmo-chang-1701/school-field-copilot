@@ -27,11 +27,21 @@ school-field-copilot/
 │   │   │   ├── retriever.py   # Retriever Protocol + char n-gram + BM25 混合檢索
 │   │   │   ├── reranker.py    # 本機 cross-encoder 重排序
 │   │   │   ├── text.py        # 共用文字正規化與 n-gram
-│   │   │   ├── qa.py          # 抽取式組裝、選配 LLM adapter、引文校驗、拒答邏輯
+│   │   │   ├── qa.py          # 抽取式組裝、引文校驗、拒答、回饋與未解問題
 │   │   │   ├── draft.py       # 範本草稿生成、術語替換、狀態機、LINE 純文字轉換
 │   │   │   ├── kb.py          # 文件分塊、上傳/貼上入庫、防 XSS 與格式檢查
-│   │   │   └── metrics.py     # 看板即時指標計算
+│   │   │   ├── metrics.py     # 看板即時指標計算
+│   │   │   ├── llm.py         # 選配 LLM adapter（預設關閉）
+│   │   │   └── errors.py      # 服務層例外類別
 │   │   ├── routers/           # FastAPI 路由
+│   │   │   ├── deps.py        # 資料庫連線、X-Demo-Role 檢查與跨站請求阻擋
+│   │   │   ├── errors.py      # 例外轉為統一錯誤格式
+│   │   │   ├── documents.py   # 知識庫文件
+│   │   │   ├── glossary.py    # 術語表（唯讀）
+│   │   │   ├── questions.py   # 提問與回饋
+│   │   │   ├── unanswered.py  # 未解問題
+│   │   │   ├── drafts.py      # 文件草稿
+│   │   │   └── metrics.py     # 看板指標
 │   │   └── main.py            # FastAPI 入口與 /healthz
 │   ├── mcp_server/
 │   │   └── server.py          # Python stdio MCP server + 單行 JSON 遙測 log
