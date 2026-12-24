@@ -10,7 +10,7 @@
 - **產品定位**：給學校教師與行政人員的校園知識與文書助理。
 - **模擬情境**：虛構「山海示範學校」，全部使用合成資料。
 - **核心原則**：
-  1. **本機優先（Local-First）**：預設路徑必須零外部服務、零 API Key 即可完整運行。
+  1. **本機優先（Local-First）**：預設路徑必須零外部服務、零 API Key 即可完整運行（不需 API Key；本機重排序模型首次下載後可離線）。
   2. **可查證（Verifiable）**：問答每句必須綁定引文（Citation），且引文必須通過原文子字串與重疊校驗。
   3. **誠實拒答（Honest Refusal）**：檢索分數不足或校驗失敗時，必須明確拒答並自動建立未解問題。
   4. **風險分級的人在迴路（Tiered Human-in-the-Loop）**：對外通知須主管核准、內部紀錄須建立者確認；未放行前 UI 與 API 雙重阻擋匯出／複製；系統不提供自動寄送功能。
@@ -46,9 +46,12 @@ school-field-copilot/
 │   │   ├── config.py          # 集中管理門檻、環境變數、常數
 │   │   ├── db.py              # SQLite 連線 (WAL, FK, busy_timeout) 與 schema 初始化
 │   │   ├── seed.py            # 冪等種子資料腳本（5份校園文件、術語表、合成 events）
+│   │   ├── seed_data.py       # 種子資料內容
 │   │   ├── models.py          # Pydantic schemas
 │   │   ├── services/          # 核心業務邏輯（API 與 MCP 共用）
 │   │   │   ├── retriever.py   # Retriever Protocol + char n-gram + BM25 混合檢索
+│   │   │   ├── reranker.py    # 本機 cross-encoder 重排序
+│   │   │   ├── text.py        # 共用文字正規化與 n-gram
 │   │   │   ├── qa.py          # 抽取式組裝、選配 LLM adapter、引文校驗、拒答邏輯
 │   │   │   ├── draft.py       # 範本草稿生成、術語替換、狀態機、LINE 純文字轉換
 │   │   │   ├── kb.py          # 文件分塊、上傳/貼上入庫、防 XSS 與格式檢查
@@ -61,6 +64,8 @@ school-field-copilot/
 │   │   └── tools.snapshot.json
 │   ├── eval/
 │   │   ├── dataset.json       # 15 題評估集（12 可答 + 3 不可答）
+│   │   ├── calibration.json   # 門檻校準集
+│   │   ├── hard.json          # 口語化困難題（不設門檻）
 │   │   ├── run_eval.py
 │   │   └── results.md         # 執行評估後產出的實測報告
 │   ├── tests/                 # pytest 測試套件
@@ -102,7 +107,7 @@ PRAGMA busy_timeout = 5000;
 1. `documents`：`id`, `title`, `category`, `doc_version`, `published_date`, `owner_role`, `content`, `status` (`active` | `needs_update` | `archived`), `is_seed`, `created_at`, `updated_at`
 2. `chunks`：`id`, `document_id` (FK), `section_path`, `chunk_index`, `content`, `char_count`
 3. `questions`：`id`, `query`, `confidence` (`high` | `medium` | `low`), `refused` (BOOL), `answer_json`, `citations_json`, `role`, `is_seed`, `created_at`
-4. `unanswered_questions`：`id`, `question_id` (FK), `query`, `normalized_query`, `ask_count`, `status` (`open` | `resolved` | `dismissed`), `resolution_note`, `linked_document_id`, `created_at`, `updated_at`
+4. `unanswered_questions`：`id`, `question_id` (FK), `query`, `normalized_query`, `ask_count`, `status` (`open` | `resolved` | `dismissed`), `resolution_note`, `linked_document_id`, `created_at`, `updated_at`（不設 `is_seed`；是否為合成資料由 `question_id` → `questions.is_seed` 推得）
 5. `drafts`：`id`, `title`, `draft_type` (`parent_notice` | `activity_record` | `weekly_summary`), `risk_level` (`high` | `low`), `input_payload_json`, `content`, `source_document_ids_json`, `glossary_replacements_json`, `status` (`draft` | `pending_review` | `approved` | `rejected` | `self_confirmed` | `exported`), `created_by_role`, `is_seed`, `created_at`, `updated_at`
 6. `audit_log`：`id`, `entity_type`, `entity_id`, `action`, `actor_role`, `note`, `created_at`
 7. `events`：`id`, `event_type`, `role`, `payload_json`, `is_seed`, `created_at`
@@ -149,8 +154,12 @@ PRAGMA busy_timeout = 5000;
 
 ### 5.2 檢索（Retrieval）
 - 定義 `Retriever` Protocol（便於未來替換實作）。
-- 預設實作：純本機 **中文 char n-gram（2-gram / 3-gram）+ BM25** 混合評分，零外部依賴。
-- 門檻集中定義於 `config.py`（可由環境變數覆寫）：`RETRIEVAL_MIN_SCORE`、`RETRIEVAL_HIGH_SCORE`。
+- 預設實作為本機兩段式檢索，不需 API Key；本機重排序模型首次下載後可離線：
+  1. **字面檢索**：中文 char n-gram（1-gram / 2-gram / 3-gram）+ BM25 混合評分，取出所有字面分數大於 0 的段落作為候選（上限 `RERANK_CANDIDATES`，預設值不小於語料分塊總數）。
+  2. **重排序**：本機 cross-encoder（`BAAI/bge-reranker-base`，MIT）重新評分排序，段落分數為 `sigmoid(logit)`。
+- 門檻集中定義於 `config.py`（可由環境變數覆寫）：`RETRIEVAL_MIN_SCORE`、`RETRIEVAL_HIGH_SCORE`，由校準集 `eval/calibration.json` 以固定公式決定（`run_eval.py --calibrate`）：
+  - `MIN = sigmoid(logit(u) + 0.5)`，`u` 為校準集不可答題的最高 Top-1 分數。
+  - `HIGH` 取校準集可答題 Top-1 中位數與 `MIN + 0.001` 的較大者。
 
 ### 5.3 問答與引文校驗（QA & Citation Verification）
 - **預設模式**：抽取式組裝，僅使用檢索命中的原文片段，每句綁定 `citation_ids`。
@@ -242,7 +251,7 @@ PRAGMA busy_timeout = 5000;
 - 學生學習診斷、評量或輔導建議
 - 自動寄送 Email / LINE / 簡訊
 - SSO、真實帳號密碼系統、多校／多組織權限
-- 向量資料庫（Qdrant）與 Embedding（Ollama）
+- 向量資料庫（Qdrant）與 Embedding（Ollama）：仍不建立向量資料庫與 embedding 索引；§5.2 的本機重排序模型不在排除之列
 - `.docx` / `.pdf` 自動解析、雲端硬碟 / 校務系統外部串接
 - 文件版本控管、多人協作編輯、術語表 CRUD 編輯
 - MCP HTTP/SSE 遠端傳輸、雲端 K8s 部署、公開 Docker Registry 發布
@@ -263,11 +272,11 @@ PRAGMA busy_timeout = 5000;
 ## 10. 實作里程碑與驗收定義（DoD）
 
 ### M1：資料層 + 檢索 + 種子資料 + 評估
-- 完成 `db.py`、`seed.py`、`retriever.py`、`eval/run_eval.py`。
-- **驗收**：評估集 15 題執行通過並產出 `eval/results.md`，滿足 `Recall@3 >= 0.85`、引文有效率 `100%`、拒答正確率 `3/3`。
+- 完成 `db.py`、`seed.py`、`retriever.py`、`reranker.py`、`qa.py`（抽取式組裝、引文校驗、拒答與未解問題）、`eval/run_eval.py`。
+- **驗收**：評估集 15 題執行通過並產出 `eval/results.md`，滿足 `Recall@3 >= 0.85`、引文有效率 `100%`、拒答正確率 `3/3`。可答題作答率只報告，不設門檻。
 
 ### M2：後端 API + 核心測試
-- 完成所有 FastAPI 路由與服務層。
+- 完成所有 FastAPI 路由與服務層（問答服務剩選配 LLM adapter 與回饋）。
 - **驗收**：`pytest` 全過，涵蓋：引文校驗（含短句與 mock 幻覺拒答）、RBAC `403`、草稿風險分級與未放行 `409`、術語單次最長優先替換、上傳大小／UTF-8／重複檔名檢查、看板即時計算。
 
 ### M3：前端五頁
