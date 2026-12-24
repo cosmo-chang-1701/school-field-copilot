@@ -28,9 +28,9 @@ DB_PATH: Path = Path(
     or Path(__file__).resolve().parents[1] / "data" / "field_copilot.db"
 )
 
-# 檢索門檻（暫定值，由 stage 2 依校準集校準）
-RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.08)
-RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.2)
+# 檢索門檻（由 `python backend/eval/run_eval.py --calibrate` 依校準集決定）
+RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.081)
+RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.126)
 RETRIEVAL_TOP_K: int = _env_int("RETRIEVAL_TOP_K", 3)
 
 # 抽取式回答
