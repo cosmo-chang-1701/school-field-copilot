@@ -8,6 +8,7 @@
 | 403 | `INVALID_ROLE` | `X-Demo-Role` 不是 `teacher`、`admin`、`manager`（完全相符；未帶視為 `teacher`） |
 | 403 | `FORBIDDEN` | 角色無權執行 |
 | 403 | `CROSS_SITE` | `/api` 的 POST／PUT／PATCH 帶有 `Sec-Fetch-Site: cross-site` |
+| 413 | `CONTENT_TOO_LARGE` | `/api` 的請求本體超過 `UPLOAD_MAX_BYTES * 3 + 65536` 位元組（不論有無 `Content-Length`） |
 | 422 | `VALIDATION_ERROR` | 請求欄位不符；`message` 只列欄位位置與原因，不回傳輸入內容 |
 | 500 | `INTERNAL_ERROR` | 未預期的錯誤；固定訊息，例外內容只記 log |
 | 其他 | `HTTP_<status>` | 框架層錯誤（如 404 路徑不存在、405），保留原 headers |
@@ -21,8 +22,8 @@
 | GET /healthz | 全部 | — | 200 `{"status":"ok"}` | — |
 | GET /api/documents | 全部 | — | 200 `DocumentSummary[]`，依 id | — |
 | GET /api/documents/{id} | 全部 | — | 200 `DocumentDetail` | 404 `DOCUMENT_NOT_FOUND` |
-| POST /api/documents/upload | admin、manager | multipart：`file`；選填 `title`、`category`、`owner_role`、`doc_version`、`published_date` | 201 `DocumentSummary` | 400 `UNSUPPORTED_FILE_TYPE`、`EMPTY_CONTENT`、`INVALID_ENCODING`、`BINARY_CONTENT`、`INVALID_TITLE`；409 `DOCUMENT_TITLE_EXISTS`、`KNOWLEDGE_BASE_FULL`；413 `CONTENT_TOO_LARGE`、`TOO_MANY_CHUNKS` |
-| POST /api/documents/paste | admin、manager | `DocumentPaste` | 201 `DocumentSummary` | 400 `EMPTY_CONTENT`、`BINARY_CONTENT`、`INVALID_TITLE`；409 `DOCUMENT_TITLE_EXISTS`、`KNOWLEDGE_BASE_FULL`；413 `CONTENT_TOO_LARGE`、`TOO_MANY_CHUNKS` |
+| POST /api/documents/upload | admin、manager | multipart：`file`；選填 `title`、`category`、`owner_role`、`doc_version`、`published_date` | 201 `DocumentSummary` | 400 `UNSUPPORTED_FILE_TYPE`、`EMPTY_CONTENT`、`INVALID_ENCODING`、`BINARY_CONTENT`、`INVALID_TITLE`、`INVALID_FIELD`；409 `DOCUMENT_TITLE_EXISTS`、`KNOWLEDGE_BASE_FULL`；413 `CONTENT_TOO_LARGE`、`TOO_MANY_CHUNKS` |
+| POST /api/documents/paste | admin、manager | `DocumentPaste` | 201 `DocumentSummary` | 400 `EMPTY_CONTENT`、`BINARY_CONTENT`、`INVALID_TITLE`、`INVALID_FIELD`；409 `DOCUMENT_TITLE_EXISTS`、`KNOWLEDGE_BASE_FULL`；413 `CONTENT_TOO_LARGE`、`TOO_MANY_CHUNKS` |
 | PATCH /api/documents/{id}/status | admin、manager | `DocumentStatusUpdate` | 200 `DocumentSummary` | 404 `DOCUMENT_NOT_FOUND`；409 `KNOWLEDGE_BASE_FULL` |
 | GET /api/glossary | 全部 | — | 200 `GlossaryTerm[]`，依 id | — |
 | POST /api/questions | 全部 | `QuestionRequest` | 200 `AnswerResult`（拒答也是 200） | 400 `EMPTY_QUERY`；503 `MODEL_UNAVAILABLE` |
@@ -43,6 +44,7 @@
 上傳與貼上的共同限制：
 - `category`、`owner_role`、`doc_version` 各限 100 字，超過回 422 `VALIDATION_ERROR`。
 - `title` 為空白、超過 200 字或含控制字元時回 400 `INVALID_TITLE`。
+- `category`、`owner_role`、`doc_version` 含控制字元（含 tab 與換行）時回 400 `INVALID_FIELD`。
 
 ### 欄位
 名稱與型別即契約，定義於 `backend/app/models.py`。
