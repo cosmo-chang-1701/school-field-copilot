@@ -1,0 +1,182 @@
+[
+  {
+    "id": "q01",
+    "query": "帶學生外出過夜的行程，最晚什麼時候要把表單交出去？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "活動地點需要過夜時，應於出發日四十五天前送件"
+      }
+    ],
+    "note": "過夜活動的送件期限。"
+  },
+  {
+    "id": "q02",
+    "query": "戶外活動的師生比例怎麼抓？低年級有不一樣嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "隨隊人員與學生的比例以一比十五為原則，低年級或水域活動應提高為一比八。"
+      }
+    ],
+    "note": "隨隊人力比例與例外。"
+  },
+  {
+    "id": "q03",
+    "query": "娃兒的爸媽沒簽回條，當天可以跟著去嗎？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "沒有繳回同意書的學生不得參加，應安排留校自習並指定照顧教師。"
+      }
+    ],
+    "note": "以口語改寫未繳同意書的處理。"
+  },
+  {
+    "id": "q04",
+    "query": "請外面的老師來上一堂課，鐘點費給多少？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "外聘講師鐘點費每節二千元，校內教師擔任講師每節一千元。"
+      }
+    ],
+    "note": "講師鐘點費標準。"
+  },
+  {
+    "id": "q05",
+    "query": "我先掏腰包買東西，上限是多少錢？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "教師代墊款項以五千元為限，超過者應改由學校直接付款予廠商。"
+      }
+    ],
+    "note": "以口語改寫代墊上限。"
+  },
+  {
+    "id": "q06",
+    "query": "超過一萬塊的採購需要附幾家報價？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "單筆超過一萬元者，另須檢附至少兩家廠商的估價單。"
+      }
+    ],
+    "note": "大額採購的估價單要求。"
+  },
+  {
+    "id": "q07",
+    "query": "發給爸媽的回覆期限至少要抓多久？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "回覆期限應至少保留五天，讓家長有足夠時間處理。"
+      }
+    ],
+    "note": "通知回覆期限下限。"
+  },
+  {
+    "id": "q08",
+    "query": "公告寄出後才發現寫錯，該怎麼補救？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "需要更正時，應另發一則更正通知，並在主旨開頭標示更正二字。"
+      }
+    ],
+    "note": "已核准通知的更正方式。"
+  },
+  {
+    "id": "q09",
+    "query": "病假連休幾天就得附看診證明？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "病假每學年以二十八天為限，連續三天以上須檢附就醫證明。"
+      }
+    ],
+    "note": "病假證明門檻。"
+  },
+  {
+    "id": "q10",
+    "query": "要結婚的話可以放幾天、多久內要休掉？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "婚假給予十四天，應於結婚登記日起三個月內請畢。"
+      }
+    ],
+    "note": "以口語改寫婚假天數與期限。"
+  },
+  {
+    "id": "q11",
+    "query": "開完會的紀錄給主席看過後，出席的人有意見要在幾天內講？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "出席人員對內容有異議時，應於收到後五天內提出，逾期視為確認無誤。"
+      }
+    ],
+    "note": "紀錄異議期限。"
+  },
+  {
+    "id": "q12",
+    "query": "會議的存檔要留幾年？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "紀錄定稿後由文書組以學年度與會議類別歸檔，保存期限為五年。"
+      }
+    ],
+    "note": "紀錄保存年限。"
+  },
+  {
+    "id": "q13",
+    "query": "學生制服的換季日期是哪一天？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "五份文件均未規定服儀或制服換季。"
+  },
+  {
+    "id": "q14",
+    "query": "借用體育館辦社團成果展要找誰申請？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "五份文件均未涵蓋場地借用。"
+  },
+  {
+    "id": "q15",
+    "query": "老師的年終考績分幾個等第？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "請假規則未涵蓋教師考績。"
+  }
+]

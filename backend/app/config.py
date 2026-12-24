@@ -3,4 +3,46 @@
 職責：統一管理檢索與引文門檻、timeout、環境變數與常數。
 規格章節：第 5 節
 實作里程碑：M1
+
+所有常數於 import 時讀取同名環境變數（資料庫路徑為 FIELD_COPILOT_DB_PATH）。
+使用端一律寫 `config.X`，測試才能以 monkeypatch 覆寫。
 """
+
+import os
+from pathlib import Path
+
+
+def _env_int(name: str, default: int) -> int:
+    """讀取整數環境變數，未設定時回傳預設值。"""
+    return int(os.environ.get(name) or default)
+
+
+def _env_float(name: str, default: float) -> float:
+    """讀取浮點數環境變數，未設定時回傳預設值。"""
+    return float(os.environ.get(name) or default)
+
+
+# 資料庫路徑
+DB_PATH: Path = Path(
+    os.environ.get("FIELD_COPILOT_DB_PATH")
+    or Path(__file__).resolve().parents[1] / "data" / "field_copilot.db"
+)
+
+# 檢索門檻（暫定值，由 stage 2 依校準集校準）
+RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.08)
+RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.2)
+RETRIEVAL_TOP_K: int = _env_int("RETRIEVAL_TOP_K", 3)
+
+# 抽取式回答
+ANSWER_MAX_SENTENCES: int = _env_int("ANSWER_MAX_SENTENCES", 3)
+
+# 文件分塊
+CHUNK_MAX_CHARS: int = _env_int("CHUNK_MAX_CHARS", 450)
+CHUNK_OVERLAP_CHARS: int = _env_int("CHUNK_OVERLAP_CHARS", 60)
+
+# 引文校驗
+CITATION_MIN_QUOTE_CHARS: int = _env_int("CITATION_MIN_QUOTE_CHARS", 6)
+CITATION_NGRAM_MIN_COVERAGE: float = _env_float("CITATION_NGRAM_MIN_COVERAGE", 0.25)
+
+# 待更新文件判定
+DOCUMENT_STALE_DAYS: int = _env_int("DOCUMENT_STALE_DAYS", 180)

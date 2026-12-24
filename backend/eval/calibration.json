@@ -1,0 +1,138 @@
+[
+  {
+    "id": "c01",
+    "query": "臨時接到名額想急著帶班出去，最少要幾天前核定好？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "仍須在出發日七天前完成核定。"
+      }
+    ],
+    "note": "急件核定期限。"
+  },
+  {
+    "id": "c02",
+    "query": "外出途中有人受傷，多久內要回報主任？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "帶隊教師應先送醫與安置學生，再於三十分鐘內通報學生事務主任。"
+      }
+    ],
+    "note": "意外通報時限。"
+  },
+  {
+    "id": "c03",
+    "query": "坐小黃的車錢能不能請款？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "搭乘計程車須事先經處室主任同意，並在收據背面註明起訖地點與事由。"
+      }
+    ],
+    "note": "以口語改寫計程車費核支。"
+  },
+  {
+    "id": "c04",
+    "query": "開會買點心，一個人可以花到多少？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "會議茶點每人每次以四十元為上限。"
+      }
+    ],
+    "note": "茶點費上限。"
+  },
+  {
+    "id": "c05",
+    "query": "給爸媽的聯絡單上能提到別班孩子的分數嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "通知內容不得出現其他學生的姓名、成績、健康狀況或家庭背景。"
+      }
+    ],
+    "note": "通知的個資限制。"
+  },
+  {
+    "id": "c06",
+    "query": "家裡突然出事，當天來不及走系統怎麼辦？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "可先以電話向教學組報備，並於返校後三天內補辦手續。"
+      }
+    ],
+    "note": "以口語改寫緊急事故請假。"
+  },
+  {
+    "id": "c07",
+    "query": "代別人的班上一節可以領多少？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "代課鐘點費按實際授課節數核發，每節四百元，代理導師另支每日導師費。"
+      }
+    ],
+    "note": "代課鐘點費標準。"
+  },
+  {
+    "id": "c08",
+    "query": "討論到某個孩子的狀況時，紀錄上要怎麼寫才妥當？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "涉及學生個案的討論，只記代號與處理方向，不記姓名與個人細節。"
+      }
+    ],
+    "note": "個案紀錄的寫法。"
+  },
+  {
+    "id": "c09",
+    "query": "學生機車停車證要怎麼辦理？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "五份文件均未涵蓋停車證。"
+  },
+  {
+    "id": "c10",
+    "query": "獎學金的申請資格有哪些？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "文件僅提及經濟弱勢補助，未涵蓋獎學金資格。"
+  },
+  {
+    "id": "c11",
+    "query": "保健室可以提供學生哪些藥品？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "五份文件均未涵蓋保健室用藥。"
+  },
+  {
+    "id": "c12",
+    "query": "今天晚餐吃什麼比較好？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "與校務無關的閒聊。"
+  }
+]
