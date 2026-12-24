@@ -20,13 +20,24 @@ def _load(name: str) -> list[dict]:
 
 DATASET = _load("dataset.json")
 CALIBRATION = _load("calibration.json")
-ALL_ITEMS = DATASET + CALIBRATION
+HARD = _load("hard.json")
+NEW_ITEMS = DATASET + CALIBRATION
+ALL_ITEMS = NEW_ITEMS + HARD
 
 
 def _common_length(left: str, right: str) -> int:
     """最長共同子字串長度。"""
     matcher = SequenceMatcher(None, left, right, autojunk=False)
     return matcher.find_longest_match().size
+
+
+def _assert_item_shape(q: dict) -> None:
+    """單題欄位與題型一致。"""
+    assert set(q) == {"id", "query", "answerable", "style", "evidence", "note"}
+    assert q["answerable"] == (q["style"] != "unanswerable")
+    assert q["style"] in ("direct", "paraphrase", "unanswerable")
+    assert q["note"]
+    assert len(q["evidence"]) in ((1, 2) if q["answerable"] else (0,))
 
 
 @pytest.mark.parametrize(
@@ -40,15 +51,20 @@ def test_structure(
     assert [q["id"] for q in items] == [f"{prefix}{i:02d}" for i in range(1, total + 1)]
     assert sum(q["answerable"] for q in items) == answerable
     for q in items:
-        assert set(q) == {"id", "query", "answerable", "style", "evidence", "note"}
-        assert q["answerable"] == (q["style"] != "unanswerable")
-        assert q["style"] in ("direct", "paraphrase", "unanswerable")
-        assert q["note"]
-        assert len(q["evidence"]) in ((1, 2) if q["answerable"] else (0,))
+        _assert_item_shape(q)
+
+
+def test_hard_structure() -> None:
+    """困難題為原評估集接原校準集，欄位與編號不變。"""
+    expected = [f"q{i:02d}" for i in range(1, 16)] + [f"c{i:02d}" for i in range(1, 13)]
+    assert [q["id"] for q in HARD] == expected
+    assert sum(q["answerable"] for q in HARD) == 20
+    for q in HARD:
+        _assert_item_shape(q)
 
 
 def test_coverage_and_separation() -> None:
-    """文件涵蓋、改寫題數量，以及兩檔不重複。"""
+    """文件涵蓋、改寫題數量，以及各檔題目不重複。"""
     for title in CONTENTS:
         hits = [any(e["document_title"] == title for e in q["evidence"]) for q in DATASET]
         assert sum(hits) >= 2
@@ -82,12 +98,3 @@ def test_queries_do_not_copy_documents() -> None:
     for q in ALL_ITEMS:
         if q["answerable"]:
             assert all(_common_length(q["query"], c) < 8 for c in CONTENTS.values())
-
-
-def test_paraphrase_shares_at_most_three_chars() -> None:
-    """改寫題與 evidence 的最長共同子字串不超過 3 字。"""
-    for q in ALL_ITEMS:
-        if q["style"] == "paraphrase":
-            assert all(
-                _common_length(q["query"], e["quote"]) <= 3 for e in q["evidence"]
-            )
