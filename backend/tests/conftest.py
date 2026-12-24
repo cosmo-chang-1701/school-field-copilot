@@ -1,5 +1,6 @@
 """API 測試共用 fixture。"""
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -7,10 +8,24 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, db
-from app.main import app
-from app.services import qa
-from app.services.retriever import NgramBM25Retriever
+_LLM_SETTINGS = ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY")
+# 須在匯入 app 前清除，config 才不會讀到開發機的設定。
+for _name in _LLM_SETTINGS:
+    os.environ.pop(_name, None)
+
+from app import config, db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.services import qa  # noqa: E402
+from app.services.retriever import NgramBM25Retriever  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def llm_disabled() -> Iterator[None]:
+    """整個測試期間預設關閉 LLM，避免任何測試連外。"""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in _LLM_SETTINGS:
+            patch.setattr(config, name, "")
+        yield
 
 
 @pytest.fixture

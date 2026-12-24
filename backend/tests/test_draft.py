@@ -1,15 +1,17 @@
 """草稿服務單元測試；標記 model 的項目需要本機已快取重排序模型。"""
 
 import sqlite3
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 
 import pytest
 
 from app import config, db
-from app.models import DraftCreate
+from app.models import DraftCreate, DraftDetail
 from app.seed import seed
-from app.services import draft, qa
+from app.services import draft, llm, qa
 from app.services.reranker import RerankingRetriever
+from app.services.retriever import NgramBM25Retriever
 
 
 def _model_cached() -> bool:
@@ -130,3 +132,168 @@ def test_type_questions_are_answered(
     assert not answer.refused
     if draft_type == "parent_notice":
         assert answer.citations[0].document_title == "家長通知撰寫範本"
+
+
+_NOTICE = DraftCreate(
+    draft_type="parent_notice",
+    title="校外教學通知",
+    date="3 月 5 日",
+    location="科學館",
+    audience="五年級家長",
+    contact="教務處 分機 12",
+    points=["請於 3/1 前繳交同意書", "費用 250 元"],
+)
+
+
+def _create_with_llm(
+    monkeypatch: pytest.MonkeyPatch,
+    chat: Callable[[list[dict[str, str]]], str],
+    data: DraftCreate = _NOTICE,
+) -> DraftDetail:
+    """以假 LLM 建立草稿；術語表只含一筆「貴家長」。"""
+    conn = db.connect(":memory:")
+    db.init_schema(conn)
+    seed(conn)
+    conn.execute("DELETE FROM glossary")
+    conn.execute(
+        "INSERT INTO glossary (source_term, target_term)"
+        " VALUES ('貴家長', '您')"
+    )
+    conn.commit()
+    monkeypatch.setattr(config, "LLM_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setattr(config, "LLM_MODEL", "m")
+
+    def outside_transaction(messages: list[dict[str, str]]) -> str:
+        assert not conn.in_transaction
+        return chat(messages)
+
+    monkeypatch.setattr(llm, "chat", outside_transaction)
+    try:
+        return draft.create_draft(
+            conn, data, retriever=NgramBM25Retriever.from_connection(conn)
+        )
+    finally:
+        conn.close()
+
+
+def test_polished_draft_then_glossary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """潤飾只呼叫一次，術語替換在潤飾之後執行。"""
+    calls = []
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        calls.append(messages)
+        return f"```markdown\n貴家長好：\n\n{messages[1]['content']}\n```"
+
+    result = _create_with_llm(monkeypatch, chat)
+    assert len(calls) == 1
+    assert result.content.startswith("您好：\n\n# 校外教學通知")
+    assert "```" not in result.content
+    assert [r.from_term for r in result.glossary_replacements] == ["貴家長"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("3 月 5 日", "三月五日"),
+        ("3/1 前", "月初前"),
+        ("250 元", "2500 元"),
+        ("五年級家長", "各位家長"),
+        ("科學館", "館內"),
+        ("教務處 分機 12", "教務處"),
+        ("- 費用", "費用"),
+    ],
+)
+def test_polish_that_drops_facts_is_discarded(
+    monkeypatch: pytest.MonkeyPatch, old: str, new: str
+) -> None:
+    """欄位、數字日期或要點項數遺漏時沿用原骨架。"""
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        return "潤飾版\n" + messages[1]["content"].replace(old, new)
+
+    result = _create_with_llm(monkeypatch, chat)
+    assert result.content.startswith(draft.build_skeleton(_NOTICE))
+    assert "潤飾版" not in result.content
+
+
+def test_polish_timeout_falls_back(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """逾時沿用原骨架；log 不含草稿內容。"""
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        raise llm.LLMError("LLM 回應逾時。")
+
+    result = _create_with_llm(monkeypatch, chat)
+    assert result.content.startswith(draft.build_skeleton(_NOTICE))
+    assert "草稿潤飾失敗" in caplog.text and "校外教學" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda text: f"{text}\n\n## 參考依據\n\n- 「全校停課」（出處：校規）",
+        lambda text: f"{text}\n\n參考依據\n- 全校停課",
+        lambda text: f"{text}\n\n- 全校停課（出處: 校規）",
+        lambda text: f"{text}\n\n  ## 補充公告",
+        lambda text: text.replace("## 事項說明", "## 注意事項"),
+        lambda text: f"{text}\n\n另收保險費 99 元。",
+        lambda text: f"{text}\n\n星期五停課。",
+        lambda text: f"{text}\n\n**參考**依據\n- 全校停課",
+        lambda text: f"{text}\n\n- 全校停課（出處**：**校規）",
+        lambda text: f"{text}\n\n參\u200b考依\u200d據\n- 全校停課",
+        lambda text: f"{text}\n\n出\ufeff處：校規",
+        lambda text: text + "好" * 15_000,
+    ],
+)
+def test_polish_that_adds_content_is_discarded(
+    monkeypatch: pytest.MonkeyPatch, tamper: Callable[[str], str]
+) -> None:
+    """偽造參考依據、改動標題、新增數字或過長時沿用原骨架。"""
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        return tamper("潤飾版\n\n" + messages[1]["content"])
+
+    result = _create_with_llm(monkeypatch, chat)
+    assert result.content.startswith(draft.build_skeleton(_NOTICE))
+    assert "潤飾版" not in result.content
+
+
+@pytest.mark.parametrize("forged", [False, True])
+def test_reference_words_from_user_points(
+    monkeypatch: pytest.MonkeyPatch, forged: bool
+) -> None:
+    """要點本身含該詞時可潤飾，但次數增加仍退回。"""
+    data = _NOTICE.model_copy(update={"points": ["附上參考依據與出處：校規"]})
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        extra = "\n\n參考依據\n- 全校停課" if forged else ""
+        return f"潤飾版\n\n{messages[1]['content']}{extra}"
+
+    result = _create_with_llm(monkeypatch, chat, data)
+    assert ("潤飾版" in result.content) is not forged
+
+
+def test_polite_words_are_not_new_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """客套詞中的中文數字不算新增數字。"""
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        return messages[1]["content"] + "\n\n十分感謝每一位家長，請多留意一點。"
+
+    result = _create_with_llm(monkeypatch, chat)
+    assert "十分感謝每一位" in result.content
+
+
+@pytest.mark.parametrize("length", [10_000, 40_000, 1_000_000])
+def test_long_chinese_numeral_run_is_discarded_quickly(
+    monkeypatch: pytest.MonkeyPatch, length: int
+) -> None:
+    """骨架後接大量中文數字時很快處理完；超過上限者退回骨架。"""
+    started = time.monotonic()
+    result = _create_with_llm(
+        monkeypatch,
+        lambda messages: f"{messages[1]['content']}\n\n{'一' * length}\n\n另收 9 元",
+    )
+    assert time.monotonic() - started < 2
+    assert result.content.startswith(draft.build_skeleton(_NOTICE))
+    assert "一一" not in result.content
