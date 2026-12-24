@@ -16,7 +16,7 @@
 
 ### 5.3 問答與引文校驗（QA & Citation Verification）
 - **預設模式**：抽取式組裝，僅使用檢索命中的原文片段，每句綁定 `citation_ids`。
-- **可選 LLM Adapter**：透過環境變數開啟（OpenAI-compatible API，timeout 15 秒）；輸出必須經過相同的引文校驗，失敗或逾時則退回抽取式組裝或拒答。
+- **可選 LLM Adapter**：透過環境變數開啟（OpenAI-compatible API，timeout 15 秒）；輸出必須經過相同的引文校驗，失敗或逾時則退回抽取式組裝或拒答。連線失敗、逾時或回應格式錯誤時退回抽取式組裝；回應的句子全數未通過校驗則拒答。
 - **引文校驗規則（每句執行）**：
   1. **子字串校驗**：對 `quote` 與目標 `chunk.content` 執行 Unicode `NFKC` 正規化並將連續空白壓縮為單一空格；`quote in normalized_chunk` 必須為 `True`，且 `len(quote) >= 6`。
   2. **4-gram 重疊檢查**：比對「答案句 (`sentence.text`)」與「該句綁定之 `quote` 聯集」（去除標點符號後），計算答案句字元 4-gram 在 quote 4-gram 中的覆蓋率，須 `>= 0.25`。
@@ -27,6 +27,7 @@
 - **回饋與自評省時**：
   - 回饋選項：`helpful` | `unhelpful` | `needs_human`。
   - 點選 `helpful` 時可附帶 `saved_minutes`（選項 `5 / 10 / 15 / 30`，預設 `5`），寫入 `events`。
+  - 每個提問只收一次回饋；`needs_human` 只記事件。
 
 ### 5.4 文件草稿、術語替換與狀態機
 - **三種草稿與風險分級**：
@@ -48,7 +49,7 @@
   - **匯出格式**：
     1. 下載 `.md` 檔案。
     2. 一鍵複製 LINE 純文字（後端或共用函式移除 `#`、`**`、連結語法等 Markdown 標記，轉為適合手機閱讀的純文字分段）。
-  - 狀態變更與放行動作皆寫入 `audit_log`；匯出／複製寫入 `events`（可帶入 `saved_minutes`，預設 `15`）。
+  - 狀態變更與放行動作皆寫入 `audit_log`；匯出／複製寫入 `events`（可帶入 `saved_minutes`，預設 `15`）。同一草稿只有首次匯出計省時。
 
 ### 5.5 知識庫上傳與安全防護
 - 支援兩種入庫方式：檔案上傳（`.md` / `.txt`）與直接貼上純文字表單。
@@ -57,8 +58,10 @@
   - 大小上限 **1 MB**（超過回 `413`），空內容回 `400`。
   - 強制 UTF-8 解碼（容忍 BOM），含二進位控制字元回 `400`。
   - 同名文件回 `409 Conflict`。
+  - 上傳選填欄位預設值：`title` 為去除副檔名的檔名、`category` 為「未分類」、`owner_role` 為「未指定」、`doc_version` 為 `1.0`、`published_date` 為當日（UTC）。
+  - 單一文件分塊數上限為 `MAX_CHUNKS_PER_DOCUMENT`；未封存文件的分塊總數不超過 `RERANK_CANDIDATES`。
 - **防 XSS**：後端僅存純文字；前端**禁止**使用 `dangerouslySetInnerHTML`，若使用 Markdown 渲染器須關閉 raw HTML（不使用 `rehype-raw`），僅允許 `http:`、`https:`、`mailto:` 協議。
-- **待更新文件判定**：`status == 'needs_update'` 或 `published_date` 距今超過 **180 天**。
+- **待更新文件判定**：`status == 'needs_update'` 或 `published_date` 距今超過 **180 天**。封存文件不列待更新。
 
 ### 5.6 看板即時指標公式
 | 指標 | 計算公式 |

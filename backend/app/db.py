@@ -5,7 +5,10 @@
 實作里程碑：M1
 """
 
+import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -128,13 +131,18 @@ CREATE TABLE IF NOT EXISTS glossary (
 """
 
 
-def connect(path: str | Path | None = None) -> sqlite3.Connection:
-    """建立 SQLite 連線並套用必要的 PRAGMA；path 為 None 時使用 config.DB_PATH。"""
+def connect(
+    path: str | Path | None = None, *, check_same_thread: bool = True
+) -> sqlite3.Connection:
+    """建立 SQLite 連線並套用必要的 PRAGMA；path 為 None 時使用 config.DB_PATH。
+
+    check_same_thread 原樣傳給 sqlite3.connect。
+    """
     target = config.DB_PATH if path is None else path
     if str(target) != ":memory:":
         Path(target).parent.mkdir(parents=True, exist_ok=True)
 
-    conn = sqlite3.connect(target)
+    conn = sqlite3.connect(target, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
@@ -150,3 +158,52 @@ def init_schema(conn: sqlite3.Connection) -> None:
 def utc_now() -> str:
     """回傳目前 UTC 時間，格式 YYYY-MM-DDTHH:MM:SSZ。"""
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """以 BEGIN IMMEDIATE 開啟交易，成功時 commit，例外時 rollback 後重拋。"""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def dumps(value: object) -> str:
+    """以保留中文的方式序列化 JSON。"""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def write_audit(
+    conn: sqlite3.Connection,
+    *,
+    entity_type: str,
+    entity_id: int,
+    action: str,
+    actor_role: str,
+    note: str = "",
+) -> None:
+    """寫入一筆稽核紀錄；不自行 commit。"""
+    conn.execute(
+        "INSERT INTO audit_log (entity_type, entity_id, action, actor_role, note,"
+        " created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (entity_type, entity_id, action, actor_role, note, utc_now()),
+    )
+
+
+def write_event(
+    conn: sqlite3.Connection,
+    *,
+    event_type: str,
+    role: str,
+    payload: dict[str, object],
+) -> None:
+    """寫入一筆實際操作事件（is_seed = 0）；不自行 commit。"""
+    conn.execute(
+        "INSERT INTO events (event_type, role, payload_json, is_seed, created_at)"
+        " VALUES (?, ?, ?, 0, ?)",
+        (event_type, role, dumps(payload), utc_now()),
+    )
