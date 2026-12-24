@@ -4,7 +4,8 @@
 規格章節：第 5 節
 實作里程碑：M1
 
-所有常數於 import 時讀取同名環境變數（資料庫路徑為 FIELD_COPILOT_DB_PATH）。
+所有常數於 import 時讀取同名環境變數（資料庫路徑為 FIELD_COPILOT_DB_PATH，
+模型快取目錄為 FIELD_COPILOT_MODEL_DIR）。
 使用端一律寫 `config.X`，測試才能以 monkeypatch 覆寫。
 """
 
@@ -29,9 +30,18 @@ DB_PATH: Path = Path(
 )
 
 # 檢索門檻（由 `python backend/eval/run_eval.py --calibrate` 依校準集決定）
-RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.081)
-RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.126)
+RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.125)
+RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.178)
 RETRIEVAL_TOP_K: int = _env_int("RETRIEVAL_TOP_K", 3)
+
+# 重排序（本機 cross-encoder）
+RERANK_MODEL: str = os.environ.get("RERANK_MODEL") or "BAAI/bge-reranker-base"
+RERANK_CANDIDATES: int = _env_int("RERANK_CANDIDATES", 10)
+RERANK_LOGIT_MARGIN: float = _env_float("RERANK_LOGIT_MARGIN", 0.5)
+MODEL_CACHE_DIR: Path = Path(
+    os.environ.get("FIELD_COPILOT_MODEL_DIR")
+    or Path(__file__).resolve().parents[1] / "data" / "models"
+)
 
 # 抽取式回答
 ANSWER_MAX_SENTENCES: int = _env_int("ANSWER_MAX_SENTENCES", 3)

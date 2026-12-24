@@ -10,6 +10,7 @@ from app import config, db
 from app.models import AnswerSentence, Citation
 from app.seed import seed
 from app.services.kb import insert_document
+from app.services import qa
 from app.services.qa import (
     ask,
     build_answer,
@@ -30,6 +31,16 @@ def conn() -> Iterator[sqlite3.Connection]:
     seed(connection)
     yield connection
     connection.close()
+
+
+@pytest.fixture(autouse=True)
+def literal_retrieval(monkeypatch: pytest.MonkeyPatch) -> None:
+    """預設檢索器改為字面檢索並固定其門檻，單元測試不需模型。"""
+    monkeypatch.setattr(
+        qa.RerankingRetriever, "from_connection", NgramBM25Retriever.from_connection
+    )
+    monkeypatch.setattr(config, "RETRIEVAL_MIN_SCORE", 0.125)
+    monkeypatch.setattr(config, "RETRIEVAL_HIGH_SCORE", 0.178)
 
 
 class FixedRetriever:
@@ -201,6 +212,71 @@ def test_blank_query_raises(conn: sqlite3.Connection) -> None:
     for query in ("", "  \n "):
         with pytest.raises(ValueError):
             ask(conn, query)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["一、二年級由導師帶隊前往。", "1、2 年級由導師帶隊前往。"],
+)
+def test_parallel_numbers_are_not_stripped(
+    conn: sqlite3.Connection, line: str
+) -> None:
+    """並列數字不是清單符號；真正的清單符號仍會移除。"""
+    document_id = insert_document(
+        conn,
+        title="並列數字文件",
+        category="測試",
+        published_date="2026-01-01",
+        owner_role="主任",
+        content=f"{line}\n一、帶隊教師應清點人數。\n2、出發前應確認名冊。",
+    )
+    chunk = next(
+        c
+        for c in NgramBM25Retriever.from_connection(conn)._chunks
+        if c.document_id == document_id
+    )
+
+    result = build_answer(
+        conn, "帶隊", retriever=FixedRetriever([SearchHit(chunk, 0.9)])
+    )
+
+    assert [c.quote for c in result.citations] == [
+        line,
+        "帶隊教師應清點人數。",
+        "出發前應確認名冊。",
+    ]
+
+
+@pytest.mark.parametrize("query", ["？", "。，！", " ?! … "])
+def test_punctuation_only_query_raises(
+    conn: sqlite3.Connection, query: str
+) -> None:
+    """只含標點或符號的查詢不接受，也不寫入。"""
+    before = conn.total_changes
+
+    with pytest.raises(ValueError):
+        ask(conn, query)
+
+    assert conn.total_changes == before
+
+
+def test_ask_rolls_back_when_a_write_fails(conn: sqlite3.Connection) -> None:
+    """最後一筆寫入失敗時，提問與事件一併回滾。"""
+    conn.execute(
+        "CREATE TRIGGER fail_unanswered BEFORE INSERT ON unanswered_questions"
+        " BEGIN SELECT RAISE(ABORT, 'forced failure'); END"
+    )
+    tables = ("questions", "events", "unanswered_questions")
+
+    def counts() -> list[int]:
+        return [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tables]
+
+    before = counts()
+
+    with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
+        ask(conn, "火星基地的氧氣存量")
+
+    assert counts() == before and not conn.in_transaction
 
 
 def test_build_answer_does_not_write(conn: sqlite3.Connection) -> None:

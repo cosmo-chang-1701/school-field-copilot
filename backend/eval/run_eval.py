@@ -16,6 +16,7 @@ sys.path.insert(0, str(EVAL_DIR.parent))
 import argparse  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
+import math  # noqa: E402
 import sqlite3  # noqa: E402
 import statistics  # noqa: E402
 import tempfile  # noqa: E402
@@ -28,13 +29,14 @@ from app import config, db  # noqa: E402
 from app.models import AnswerResult  # noqa: E402
 from app.seed import seed  # noqa: E402
 from app.services.qa import ask, build_answer, verify_sentence  # noqa: E402
-from app.services.retriever import NgramBM25Retriever, SearchHit  # noqa: E402
+from app.services.reranker import RerankingRetriever  # noqa: E402
+from app.services.retriever import SearchHit  # noqa: E402
 
 RECALL_TOP_K = 3
 MIN_RECALL = 0.85
 MIN_CITATION_VALIDITY = 1.0
-# MIN 門檻高於校準集不可答題最高分的間距。
-REFUSAL_MARGIN = 0.005
+# 取 logit 前的分數夾限，避免 0 或 1 造成無限大。
+SCORE_EPSILON = 1e-9
 
 
 @dataclass(frozen=True)
@@ -85,9 +87,22 @@ class EvalReport:
 
     min_score: float
     high_score: float
+    calibrated_min: float
+    calibrated_high: float
     dataset_sha256: str
     outcomes: tuple[QuestionOutcome, ...]
     hard: tuple[QuestionOutcome, ...]
+
+    @property
+    def calibration_text(self) -> str:
+        """目前門檻與校準建議值的比對文字。"""
+        current = (self.min_score, self.high_score)
+        suggested = (self.calibrated_min, self.calibrated_high)
+        status = "一致" if current == suggested else "不一致"
+        return (
+            f"校準建議值 MIN={self.calibrated_min}、HIGH={self.calibrated_high}；"
+            f"目前門檻與校準結果{status}"
+        )
 
     @property
     def metrics(self) -> Metrics:
@@ -260,8 +275,9 @@ def _outcome(
 def evaluate() -> EvalReport:
     """在暫存資料庫上執行評估集與困難題。"""
     dataset_bytes = (EVAL_DIR / "dataset.json").read_bytes()
+    calibrated_min, calibrated_high = suggest_thresholds()
     with _seeded_database() as conn:
-        retriever = NgramBM25Retriever.from_connection(conn)
+        retriever = RerankingRetriever.from_connection(conn)
         outcomes = tuple(
             _outcome(
                 conn,
@@ -283,6 +299,8 @@ def evaluate() -> EvalReport:
     return EvalReport(
         min_score=config.RETRIEVAL_MIN_SCORE,
         high_score=config.RETRIEVAL_HIGH_SCORE,
+        calibrated_min=calibrated_min,
+        calibrated_high=calibrated_high,
         dataset_sha256=hashlib.sha256(dataset_bytes).hexdigest(),
         outcomes=outcomes,
         hard=hard,
@@ -290,17 +308,28 @@ def evaluate() -> EvalReport:
 
 
 def suggest_thresholds() -> tuple[float, float]:
-    """只依校準集以固定公式建議（MIN, HIGH），以拒答優先。"""
+    """只依校準集以固定公式建議（MIN, HIGH），以拒答優先。
+
+    結果不滿足 u < MIN < HIGH < 1（u 為不可答題最高分）時拋出 ValueError。
+    """
     with _seeded_database() as conn:
-        retriever = NgramBM25Retriever.from_connection(conn)
+        retriever = RerankingRetriever.from_connection(conn)
         scores: dict[bool, list[float]] = {True: [], False: []}
         for item in _load("calibration.json"):
             hits = retriever.search(item["query"], top_k=1)
             scores[item["answerable"]].append(hits[0].score if hits else 0.0)
 
-    minimum = round(max(scores[False]) + REFUSAL_MARGIN, 3)
+    highest = max(scores[False])
+    top = min(max(highest, SCORE_EPSILON), 1 - SCORE_EPSILON)
+    logit = math.log(top / (1 - top)) + config.RERANK_LOGIT_MARGIN
+    minimum = round(1 / (1 + math.exp(-logit)), 3)
     high = max(statistics.median(scores[True]), minimum + 0.001)
-    return minimum, round(high, 3)
+    high = round(high, 3)
+    if not highest < minimum < high < 1:
+        raise ValueError(
+            f"校準結果不滿足 u < MIN < HIGH < 1：u={highest}、MIN={minimum}、HIGH={high}"
+        )
+    return minimum, high
 
 
 def _percent(value: float | None) -> str:
@@ -322,13 +351,18 @@ def render_report(report: EvalReport) -> str:
         "python backend/eval/run_eval.py",
         "```",
         "",
+        f"重排序模型 `{config.RERANK_MODEL}` 首次執行時會下載到模型快取目錄"
+        "（可用 `FIELD_COPILOT_MODEL_DIR` 指定）。",
+        "",
         "## 門檻值與校準方式",
         "",
         f"- `RETRIEVAL_MIN_SCORE`：{report.min_score}",
         f"- `RETRIEVAL_HIGH_SCORE`：{report.high_score}",
+        f"- {report.calibration_text}",
         "",
         "兩個門檻只由校準集 `calibration.json` 以固定公式決定（`run_eval.py --calibrate`），"
-        f"以拒答優先：MIN 取不可答題最高 Top-1 + {REFUSAL_MARGIN}；"
+        "以拒答優先：MIN 取不可答題最高 Top-1 分數，在 logit 上加 "
+        f"{config.RERANK_LOGIT_MARGIN} 後轉回分數；"
         "HIGH 取可答題 Top-1 中位數與 MIN + 0.001 的較大者。",
         "",
         "## 評估集指紋",
@@ -366,7 +400,7 @@ def render_report(report: EvalReport) -> str:
         "",
         "## 困難題（不設門檻）",
         "",
-        "`hard.json` 是口語化的原始題目，只用來呈現字面檢索的限制，"
+        "`hard.json` 是口語化的原始題目，只用來呈現檢索的限制，"
         "不影響驗收結果，也不用於任何調整。",
         "",
         "| 指標 | 實測 |",
@@ -379,12 +413,18 @@ def render_report(report: EvalReport) -> str:
         "",
         "## 限制",
         "",
-        "- 門檻依校準集（含前一版驗收題）以固定公式決定。",
-        "- 本版驗收題在門檻公式與程式定案後，由看不到檢索器與分數的作者另出。",
+        "- 門檻依校準集（含先前各版驗收題）以固定公式決定。",
+        "- 第一版題目在字面檢索下表現不佳；看過分數後改用較貼近文件用詞的問法重出題，"
+        "原題保留為困難題，並加入單字評分。其後拒答門檻公式改版，"
+        "第一版驗收題併入校準集並另出第二版驗收題，可答題作答率改為只報告。"
+        "之後因字面檢索未通過，改用本機重排序模型，第二版驗收題也併入校準集。",
+        "- 本版驗收題在檢索權重與門檻公式定案後，由看不到檢索器與分數的作者另出。",
         "- 作答率偏低代表本系統寧可拒答，部分文件有依據的問題也會被拒答。",
         "- 題數少，單一題目就會明顯影響比例。",
         "- 文件與題目皆為合成，不代表實際校園的提問分布。",
-        "- 字面檢索對同義改寫與口語說法較弱。",
+        f"- 使用本機重排序模型 `{config.RERANK_MODEL}`："
+        "字面檢索先取候選，再由模型重排序與拒答。",
+        "- 候選仍來自字面檢索，沒進入候選的段落無法靠重排序找回。",
         "- 主題相近但文件未載明細節的問題，可能未被拒答。",
         "- 引文有效只代表引文出自原文，不代表該句回答了問題。",
         "",
@@ -411,6 +451,7 @@ def main(argv: list[str] | None = None) -> int:
         status = "達標" if gate.passed else "未達標"
         print(f"{gate.name}：{gate.value}（門檻 {gate.threshold}）{status}")
     print(f"可答題作答率：{report.answer_rate_text}（只報告）")
+    print(report.calibration_text)
     return 0 if report.passed else 1
 
 
