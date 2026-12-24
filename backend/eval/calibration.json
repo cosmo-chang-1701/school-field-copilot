@@ -494,5 +494,185 @@
     "style": "unanswerable",
     "evidence": [],
     "note": "成績更正程序未涵蓋於任何文件。"
+  },
+  {
+    "id": "c43",
+    "query": "戶外參訪的申請送出去以後，通常要等幾天才會有結果？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "一般案件的審核時間為五個工作日。"
+      }
+    ],
+    "note": "一般案件的審核時間"
+  },
+  {
+    "id": "c44",
+    "query": "遊覽那天如果颱風放假，老師最遲幾點要讓爸媽知道？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "帶隊教師須在出發當天上午六點三十分前通知家長。"
+      }
+    ],
+    "note": "取消活動時通知家長的時限"
+  },
+  {
+    "id": "c45",
+    "query": "報名要去參訪的學生臨時換人，最晚什麼時候得讓承辦單位知道？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "名冊異動最遲在出發前一天中午通知事務組。"
+      }
+    ],
+    "note": "參加名冊異動的通知期限"
+  },
+  {
+    "id": "c46",
+    "query": "快到年底了，今年度最後一次送單據給會計那邊是哪一天截止？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "年度計畫的最後一批憑證最遲於十二月十日送達主計室。"
+      }
+    ],
+    "note": "年度最後一批憑證的送達期限"
+  },
+  {
+    "id": "c47",
+    "query": "計畫做完還有錢沒花完，可以拿去買別的東西嗎？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "計畫結束後的剩餘經費應依核定函規定繳回，不得自行挪作其他用途。"
+      }
+    ],
+    "note": "剩餘經費的處理"
+  },
+  {
+    "id": "c48",
+    "query": "我先墊的錢，審核過了以後多久會撥到戶頭？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "核銷款項會在主計室審核通過後十個工作日內匯入代墊人指定帳戶。"
+      }
+    ],
+    "note": "代墊款項的匯款時間"
+  },
+  {
+    "id": "c49",
+    "query": "發給爸媽的公告想做成放大字體的版本，要提早幾天跟誰講？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "承辦人應於發送日三天前向學生事務處提出"
+      }
+    ],
+    "note": "翻譯或大字版本的申請時限"
+  },
+  {
+    "id": "c50",
+    "query": "家長通知審過之後，系統會自己幫我寄出去嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "系統不提供自動寄送功能"
+      }
+    ],
+    "note": "核准後的發送方式"
+  },
+  {
+    "id": "c51",
+    "query": "親人過世可以請幾天假？能不能分開請？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "喪假依親屬關係給予五至十五天，可在百日內分次申請。"
+      }
+    ],
+    "note": "喪假天數與分次申請"
+  },
+  {
+    "id": "c52",
+    "query": "沒有被學校指派、自己跑去報名的進修課程，要用什麼假別？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "教師自行報名且未經指派的研習，須以事假或補休方式辦理。"
+      }
+    ],
+    "note": "自行報名研習的假別"
+  },
+  {
+    "id": "c53",
+    "query": "我要召開一場校內會議，議程資料最慢幾天前得發給大家？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "召集單位應於開會三天前發出開會通知，附上議程與相關資料。"
+      }
+    ],
+    "note": "開會通知的發出時限"
+  },
+  {
+    "id": "c54",
+    "query": "討論了半天大家還是喬不攏的案子，紀錄上要怎麼寫？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "沒有共識的案件記為暫緩，並註明下次討論前需要補充的資料。"
+      }
+    ],
+    "note": "無共識案件的記法"
+  },
+  {
+    "id": "c55",
+    "query": "老師每個月可以影印的張數有沒有上限？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "影印額度未在任何文件中規範"
+  },
+  {
+    "id": "c56",
+    "query": "有學生要轉到別的學校，需要辦哪些學籍手續？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "轉學與學籍作業未在任何文件中規範"
+  },
+  {
+    "id": "c57",
+    "query": "校務系統的登入密碼忘記了，要找誰重設？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "資訊帳號管理未在任何文件中規範"
   }
 ]
