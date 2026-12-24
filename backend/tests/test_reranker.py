@@ -1,13 +1,17 @@
 """重排序檢索器測試；一律使用假 scorer，不載入模型。"""
 
 import math
-from collections.abc import Sequence
+import threading
+import time
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from app import config, db
 from app.seed import seed
 from app.services import reranker
+from app.services.errors import UnavailableError
 from app.services.qa import build_answer
 from app.services.reranker import RerankingRetriever
 from app.services.retriever import Chunk, SearchHit
@@ -111,3 +115,122 @@ def test_build_answer_defaults_to_reranker(monkeypatch: pytest.MonkeyPatch) -> N
 
     assert calls == ["校外教學"]
     assert result.top_score == pytest.approx(1 / (1 + math.exp(-2.0)))
+
+
+@pytest.fixture
+def empty_model_cache() -> Iterator[None]:
+    """前後清空模型快取，避免假模型外流到其他測試。"""
+    reranker._create_model.cache_clear()
+    yield
+    reranker._create_model.cache_clear()
+
+
+def _fake_encoder(monkeypatch: pytest.MonkeyPatch, factory: type) -> None:
+    """以假類別取代 fastembed 的模型類別。"""
+    from fastembed.rerank import cross_encoder
+
+    monkeypatch.setattr(cross_encoder, "TextCrossEncoder", factory)
+
+
+def test_concurrent_first_scoring_loads_model_once(
+    monkeypatch: pytest.MonkeyPatch, empty_model_cache: None
+) -> None:
+    """多執行緒同時首次評分時，模型只建構一次。"""
+    built: list[str] = []
+
+    class SlowModel:
+        def __init__(self, model_name: str, cache_dir: str) -> None:
+            built.append(model_name)
+            time.sleep(0.05)
+
+        def rerank(self, query: str, documents: Sequence[str]) -> list[float]:
+            return [0.0] * len(documents)
+
+    _fake_encoder(monkeypatch, SlowModel)
+    barrier = threading.Barrier(8)
+
+    def score(_: int) -> list[float]:
+        barrier.wait(timeout=5)
+        return reranker._model_scorer("問", ["文"])
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(score, range(8)))
+
+    assert built == [config.RERANK_MODEL]
+    assert results == [[0.0]] * 8
+
+
+def test_inference_concurrency_is_limited(
+    monkeypatch: pytest.MonkeyPatch, empty_model_cache: None
+) -> None:
+    """同時進行的推論不超過 semaphore 上限。"""
+    lock = threading.Lock()
+    running = 0
+    peak = 0
+
+    class CountingModel:
+        def __init__(self, model_name: str, cache_dir: str) -> None:
+            pass
+
+        def rerank(self, query: str, documents: Sequence[str]) -> list[float]:
+            nonlocal running, peak
+            with lock:
+                running += 1
+                peak = max(peak, running)
+            time.sleep(0.02)
+            with lock:
+                running -= 1
+            return [0.0]
+
+    _fake_encoder(monkeypatch, CountingModel)
+    monkeypatch.setattr(reranker, "_inference_slots", threading.BoundedSemaphore(2))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda _: reranker._model_scorer("問", ["文"]), range(8)))
+
+    assert peak == 2
+
+
+def test_load_failure_is_unavailable_and_retried(
+    monkeypatch: pytest.MonkeyPatch,
+    empty_model_cache: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """載入失敗拋 UnavailableError、訊息不含路徑，之後可重試。"""
+    attempts: list[str] = []
+
+    class BrokenModel:
+        def __init__(self, model_name: str, cache_dir: str) -> None:
+            attempts.append(cache_dir)
+            raise OSError(f"無法讀取 {cache_dir}")
+
+    _fake_encoder(monkeypatch, BrokenModel)
+
+    for _ in range(2):
+        with pytest.raises(UnavailableError) as caught:
+            reranker._model_scorer("問", ["文"])
+        assert caught.value.code == "MODEL_UNAVAILABLE"
+        assert str(config.MODEL_CACHE_DIR) not in caught.value.message
+
+    assert len(attempts) == 2
+    assert "重排序模型載入失敗" in caplog.text
+
+
+def test_inference_error_is_not_wrapped(
+    monkeypatch: pytest.MonkeyPatch, empty_model_cache: None
+) -> None:
+    """推論錯誤原樣拋出，且不佔住名額。"""
+
+    class FailingModel:
+        def __init__(self, model_name: str, cache_dir: str) -> None:
+            pass
+
+        def rerank(self, query: str, documents: Sequence[str]) -> list[float]:
+            raise RuntimeError("推論失敗")
+
+    _fake_encoder(monkeypatch, FailingModel)
+    monkeypatch.setattr(reranker, "_inference_slots", threading.BoundedSemaphore(1))
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            reranker._model_scorer("問", ["文"])

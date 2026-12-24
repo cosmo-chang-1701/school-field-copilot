@@ -2,7 +2,8 @@
 
 職責：抽取式組裝、選配 LLM adapter、引文校驗與拒答。
 規格章節：第 5.3 節
-實作里程碑：M1（抽取式組裝、引文校驗、拒答與未解問題）、M2（選配 LLM adapter 與回饋）
+實作里程碑：M1（抽取式組裝、引文校驗、拒答與未解問題）、
+M2（選配 LLM adapter、回饋與未解問題處理）
 """
 
 import json
@@ -11,7 +12,14 @@ import sqlite3
 from collections.abc import Mapping, Sequence
 
 from app import config, db
-from app.models import AnswerResult, AnswerSentence, Citation
+from app.models import (
+    AnswerResult,
+    AnswerSentence,
+    Citation,
+    FeedbackResult,
+    UnansweredQuestion,
+)
+from app.services.errors import ConflictError, InvalidInputError, NotFoundError
 from app.services.reranker import RerankingRetriever
 from app.services.retriever import Chunk, Retriever, SearchHit, query_terms
 from app.services.text import char_ngrams, normalize_text, strip_punctuation
@@ -131,9 +139,9 @@ def _select_quotes(
 def build_answer(
     conn: sqlite3.Connection, query: str, *, retriever: Retriever | None = None
 ) -> AnswerResult:
-    """以抽取式組裝回答查詢，只讀不寫；空白或只含標點符號時拋出 ValueError。"""
+    """以抽取式組裝回答查詢，只讀不寫；空白或只含標點符號時拋出 InvalidInputError。"""
     if not strip_punctuation(query):
-        raise ValueError("查詢不可為空白或只含標點符號")
+        raise InvalidInputError("EMPTY_QUERY", "查詢不可為空白或只含標點符號。")
     if retriever is None:
         retriever = RerankingRetriever.from_connection(conn)
 
@@ -232,3 +240,109 @@ def ask(
                 (question_id, query, strip_punctuation(query), now, now),
             )
     return result.model_copy(update={"question_id": question_id})
+
+
+def record_feedback(
+    conn: sqlite3.Connection,
+    question_id: int,
+    rating: str,
+    *,
+    saved_minutes: int | None = None,
+    role: str = "teacher",
+) -> FeedbackResult:
+    """記錄一則回饋事件；每個提問只接受一次，只有 helpful 記自評省時。"""
+    if rating != "helpful":
+        saved_minutes = None
+    elif saved_minutes is None:
+        saved_minutes = config.FEEDBACK_DEFAULT_SAVED_MINUTES
+    payload: dict[str, object] = {"question_id": question_id, "rating": rating}
+    if saved_minutes is not None:
+        payload["saved_minutes"] = saved_minutes
+
+    # 檢查與寫入放在同一交易，避免並發請求重複寫入。
+    with db.transaction(conn):
+        if not conn.execute(
+            "SELECT 1 FROM questions WHERE id = ?", (question_id,)
+        ).fetchone():
+            raise NotFoundError("QUESTION_NOT_FOUND", "找不到這筆提問。")
+        if conn.execute(
+            "SELECT 1 FROM events WHERE event_type = 'answer_feedback'"
+            " AND json_extract(payload_json, '$.question_id') = ?",
+            (question_id,),
+        ).fetchone():
+            raise ConflictError("FEEDBACK_EXISTS", "這筆提問已經回饋過。")
+        db.write_event(conn, event_type="answer_feedback", role=role, payload=payload)
+    return FeedbackResult(
+        question_id=question_id, rating=rating, saved_minutes=saved_minutes
+    )
+
+
+# is_seed 由最近一次提問推得。
+_UNANSWERED_SELECT = (
+    "SELECT u.id, u.question_id, u.query, u.ask_count, u.status, u.resolution_note,"
+    " u.linked_document_id, d.title AS linked_document_title, q.is_seed,"
+    " u.created_at, u.updated_at"
+    " FROM unanswered_questions AS u"
+    " JOIN questions AS q ON q.id = u.question_id"
+    " LEFT JOIN documents AS d ON d.id = u.linked_document_id"
+)
+
+
+def _to_unanswered(row: sqlite3.Row) -> UnansweredQuestion:
+    """將查詢列轉為回應結構。"""
+    return UnansweredQuestion.model_validate(dict(row))
+
+
+def list_unanswered(
+    conn: sqlite3.Connection, status: str | None = None
+) -> list[UnansweredQuestion]:
+    """列出未解問題：open 在前，再依詢問次數、更新時間與 id 遞減。"""
+    where = "" if status is None else " WHERE u.status = ?"
+    rows = conn.execute(
+        f"{_UNANSWERED_SELECT}{where}"
+        " ORDER BY u.status != 'open', u.ask_count DESC, u.updated_at DESC, u.id DESC",
+        () if status is None else (status,),
+    )
+    return [_to_unanswered(row) for row in rows]
+
+
+def close_unanswered(
+    conn: sqlite3.Connection,
+    unanswered_id: int,
+    status: str,
+    *,
+    resolution_note: str | None = None,
+    linked_document_id: int | None = None,
+    role: str,
+) -> UnansweredQuestion:
+    """將 open 的未解問題結案為 resolved 或 dismissed，並寫入稽核紀錄。"""
+    action = {"resolved": "resolve", "dismissed": "dismiss"}[status]
+    with db.transaction(conn):
+        row = conn.execute(
+            "SELECT status FROM unanswered_questions WHERE id = ?", (unanswered_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("UNANSWERED_NOT_FOUND", "找不到這筆未解問題。")
+        if row["status"] != "open":
+            raise ConflictError("UNANSWERED_ALREADY_CLOSED", "這筆未解問題已經結案。")
+        if linked_document_id is not None and not conn.execute(
+            "SELECT 1 FROM documents WHERE id = ?", (linked_document_id,)
+        ).fetchone():
+            raise NotFoundError("DOCUMENT_NOT_FOUND", "找不到指定的文件。")
+        conn.execute(
+            "UPDATE unanswered_questions SET status = ?, resolution_note = ?,"
+            " linked_document_id = ?, updated_at = ? WHERE id = ?",
+            (status, resolution_note, linked_document_id, db.utc_now(), unanswered_id),
+        )
+        db.write_audit(
+            conn,
+            entity_type="unanswered_question",
+            entity_id=unanswered_id,
+            action=action,
+            actor_role=role,
+            note=resolution_note or "",
+        )
+        closed = conn.execute(
+            f"{_UNANSWERED_SELECT} WHERE u.id = ?", (unanswered_id,)
+        ).fetchone()
+    return _to_unanswered(closed)

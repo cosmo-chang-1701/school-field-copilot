@@ -5,32 +5,58 @@
 實作里程碑：M1
 """
 
+import logging
 import math
 import sqlite3
+import threading
 from collections.abc import Callable, Sequence
 from functools import lru_cache
 from pathlib import Path
 
 from app import config
+from app.services.errors import UnavailableError
 from app.services.retriever import NgramBM25Retriever, Retriever, SearchHit
 
 # 輸入查詢與候選文字，回傳同順序的 logit。
 Scorer = Callable[[str, Sequence[str]], Sequence[float]]
 
 
+MODEL_UNAVAILABLE_MESSAGE = "重排序模型暫時無法使用，請稍後再試。"
+
+logger = logging.getLogger(__name__)
+
+# lru_cache 本身不防並發首次呼叫，需另以鎖保護載入。
+_load_lock = threading.Lock()
+# 限制同時推論的數量；至少為 1，避免設定錯誤造成永久等待。
+_inference_slots = threading.BoundedSemaphore(max(1, config.RERANK_MAX_CONCURRENCY))
+
+
 @lru_cache(maxsize=None)
-def _load_model(name: str, cache_dir: Path):
-    """載入模型（快取中沒有時會下載），同一行程只載入一次。"""
+def _create_model(name: str, cache_dir: Path):
+    """建立模型（快取中沒有時會下載）；失敗不會被快取。"""
     # 延遲匯入：匯入本模組時不載入推論套件與模型。
     from fastembed.rerank.cross_encoder import TextCrossEncoder
 
     return TextCrossEncoder(model_name=name, cache_dir=str(cache_dir))
 
 
+def _load_model(name: str, cache_dir: Path):
+    """取得模型，同一行程只載入一次；載入失敗時拋出 UnavailableError。"""
+    with _load_lock:
+        try:
+            return _create_model(name, cache_dir)
+        except Exception as exc:
+            logger.exception("重排序模型載入失敗")
+            raise UnavailableError(
+                "MODEL_UNAVAILABLE", MODEL_UNAVAILABLE_MESSAGE
+            ) from exc
+
+
 def _model_scorer(query: str, documents: Sequence[str]) -> list[float]:
     """預設評分器：本機重排序模型。"""
     model = _load_model(config.RERANK_MODEL, config.MODEL_CACHE_DIR)
-    return list(model.rerank(query, documents))
+    with _inference_slots:
+        return list(model.rerank(query, documents))
 
 
 def _sigmoid(logit: float) -> float:
