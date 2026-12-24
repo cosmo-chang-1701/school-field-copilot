@@ -1,0 +1,182 @@
+[
+  {
+    "id": "q01",
+    "query": "校外教學的申請被退回來，幾天內要改好再交？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "帶隊教師應於三個工作日內補正後重送，超過期限視同撤案。"
+      }
+    ],
+    "note": "審核未通過的補正期限"
+  },
+  {
+    "id": "q02",
+    "query": "班上有孩子家裡付不起活動費用，可以找誰幫忙？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "經濟弱勢學生可向輔導室申請補助。"
+      }
+    ],
+    "note": "經濟弱勢補助窗口"
+  },
+  {
+    "id": "q03",
+    "query": "帶學生出去的旅平險是哪個單位辦？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "校外教學申請 SOP",
+        "quote": "所有參加人員都要投保旅行平安險，由總務處事務組統一辦理。"
+      }
+    ],
+    "note": "旅行平安險承辦單位"
+  },
+  {
+    "id": "q04",
+    "query": "收據上只寫材料費，這樣可以核銷嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "品名只寫「文具一批」或「材料費」者，應另附明細清單並由承辦人簽名。"
+      }
+    ],
+    "note": "籠統品名的補件要求"
+  },
+  {
+    "id": "q05",
+    "query": "計畫的錢想從這個項目挪到另一個項目，什麼情況要校長同意？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "需要在不同項目間流用時，流用比例超過百分之二十須重新簽請校長核定。"
+      }
+    ],
+    "note": "經費流用比例門檻"
+  },
+  {
+    "id": "q06",
+    "query": "買比較貴又能用好幾年的設備，報帳前還要多做什麼？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "計畫與活動經費核銷注意事項",
+        "quote": "應向總務處保管組辦理財產登記後才能核銷。"
+      }
+    ],
+    "note": "財產登記條件與程序"
+  },
+  {
+    "id": "q07",
+    "query": "只跟某位家長有關的事，可以直接丟在班群講嗎？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "需要個別溝通的事項，應改用電話或面談，不可放在群組訊息中。"
+      }
+    ],
+    "note": "個別事項的溝通管道"
+  },
+  {
+    "id": "q08",
+    "query": "家長通知內容太多，寫到第二頁可以嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "家長通知撰寫範本",
+        "quote": "全文長度以一頁為限，超過一頁時應把詳細行程移到附件"
+      }
+    ],
+    "note": "通知篇幅限制"
+  },
+  {
+    "id": "q09",
+    "query": "家庭照顧假一年有幾天？會算在事假裡嗎？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "家庭照顧假每學年七天，併入事假天數計算。"
+      }
+    ],
+    "note": "家庭照顧假天數與併計"
+  },
+  {
+    "id": "q10",
+    "query": "我被派去別校當比賽評審，這樣要請什麼假？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "教師請假與調代課規則",
+        "quote": "奉派參加研習、擔任校外評審或帶隊比賽得申請公假，應檢附公文或邀請函。"
+      }
+    ],
+    "note": "公假適用情形與證明"
+  },
+  {
+    "id": "q11",
+    "query": "想在會議上提案，最慢什麼時候要送出去？",
+    "answerable": true,
+    "style": "direct",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "臨時動議以外的提案，須在開會五天前送交召集單位彙整。"
+      }
+    ],
+    "note": "提案送件期限"
+  },
+  {
+    "id": "q12",
+    "query": "這次開會我剛好不能去，需要做什麼？",
+    "answerable": true,
+    "style": "paraphrase",
+    "evidence": [
+      {
+        "document_title": "會議紀錄格式與追蹤方式",
+        "quote": "出席人員無法參加時，應事先指定代理人。"
+      }
+    ],
+    "note": "缺席時指定代理人"
+  },
+  {
+    "id": "q13",
+    "query": "段考考卷最晚什麼時候要交給教學組審題？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "五份文件均未涵蓋段考命題與審題時程"
+  },
+  {
+    "id": "q14",
+    "query": "早上的導護輪值是怎麼排的？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "五份文件均未涵蓋導護輪值安排"
+  },
+  {
+    "id": "q15",
+    "query": "家長臨時想進校園找小孩，門口要怎麼登記？",
+    "answerable": false,
+    "style": "unanswerable",
+    "evidence": [],
+    "note": "五份文件均未涵蓋訪客入校與門禁登記"
+  }
+]

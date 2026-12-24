@@ -3,4 +3,57 @@
 職責：統一管理檢索與引文門檻、timeout、環境變數與常數。
 規格章節：第 5 節
 實作里程碑：M1
+
+所有常數於 import 時讀取同名環境變數（資料庫路徑為 FIELD_COPILOT_DB_PATH，
+模型快取目錄為 FIELD_COPILOT_MODEL_DIR）。
+使用端一律寫 `config.X`，測試才能以 monkeypatch 覆寫。
 """
+
+import os
+from pathlib import Path
+
+
+def _env_int(name: str, default: int) -> int:
+    """讀取整數環境變數，未設定時回傳預設值。"""
+    return int(os.environ.get(name) or default)
+
+
+def _env_float(name: str, default: float) -> float:
+    """讀取浮點數環境變數，未設定時回傳預設值。"""
+    return float(os.environ.get(name) or default)
+
+
+# 資料庫路徑
+DB_PATH: Path = Path(
+    os.environ.get("FIELD_COPILOT_DB_PATH")
+    or Path(__file__).resolve().parents[1] / "data" / "field_copilot.db"
+)
+
+# 檢索門檻（由 `python backend/eval/run_eval.py --calibrate` 依校準集決定）
+RETRIEVAL_MIN_SCORE: float = _env_float("RETRIEVAL_MIN_SCORE", 0.724)
+RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.885)
+RETRIEVAL_TOP_K: int = _env_int("RETRIEVAL_TOP_K", 3)
+
+# 重排序（本機 cross-encoder）
+RERANK_MODEL: str = os.environ.get("RERANK_MODEL") or "BAAI/bge-reranker-base"
+# 語料小，所有字面分數大於 0 的段落都重排序（預設值須不小於分塊總數）。
+RERANK_CANDIDATES: int = _env_int("RERANK_CANDIDATES", 1000)
+RERANK_LOGIT_MARGIN: float = _env_float("RERANK_LOGIT_MARGIN", 0.5)
+MODEL_CACHE_DIR: Path = Path(
+    os.environ.get("FIELD_COPILOT_MODEL_DIR")
+    or Path(__file__).resolve().parents[1] / "data" / "models"
+)
+
+# 抽取式回答
+ANSWER_MAX_SENTENCES: int = _env_int("ANSWER_MAX_SENTENCES", 3)
+
+# 文件分塊
+CHUNK_MAX_CHARS: int = _env_int("CHUNK_MAX_CHARS", 450)
+CHUNK_OVERLAP_CHARS: int = _env_int("CHUNK_OVERLAP_CHARS", 60)
+
+# 引文校驗
+CITATION_MIN_QUOTE_CHARS: int = _env_int("CITATION_MIN_QUOTE_CHARS", 6)
+CITATION_NGRAM_MIN_COVERAGE: float = _env_float("CITATION_NGRAM_MIN_COVERAGE", 0.25)
+
+# 待更新文件判定
+DOCUMENT_STALE_DAYS: int = _env_int("DOCUMENT_STALE_DAYS", 180)

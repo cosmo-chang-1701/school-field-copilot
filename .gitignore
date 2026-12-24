@@ -17,6 +17,7 @@ dist/
 *.db
 *.db-wal
 *.db-shm
+backend/data/
 
 # 本機設定
 .claude/settings.local.json
