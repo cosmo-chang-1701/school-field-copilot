@@ -37,6 +37,10 @@
 ### 建議目錄結構
 ```text
 school-field-copilot/
+├── .claude/
+│   └── CLAUDE.md              # AI 開發代理指引
+├── docs/
+│   └── field-copilot-spec.md  # 本規格文件
 ├── backend/
 │   ├── app/
 │   │   ├── config.py          # 集中管理門檻、環境變數、常數
@@ -59,15 +63,26 @@ school-field-copilot/
 │   │   ├── dataset.json       # 15 題評估集（12 可答 + 3 不可答）
 │   │   ├── run_eval.py
 │   │   └── results.md         # 執行評估後產出的實測報告
-│   └── tests/                 # pytest 測試套件
+│   ├── tests/                 # pytest 測試套件
+│   └── pyproject.toml         # 後端套件與依賴設定
 ├── frontend/
 │   ├── src/
 │   │   ├── pages/             # 總覽、問知識庫、文件草稿、校園導入計畫、知識庫（共 5 頁）
+│   │   ├── App.tsx            # 固定標示與頁面導覽
+│   │   ├── main.tsx           # React 入口
+│   │   ├── styles.css         # 全域樣式
 │   │   └── ...
-│   └── nginx.conf
+│   ├── nginx.conf
+│   ├── index.html             # 前端入口 HTML
+│   ├── package.json           # 前端依賴與指令（含 package-lock.json）
+│   ├── tsconfig.json          # TypeScript 設定
+│   └── vite.config.ts         # Vite 設定
 ├── docker-compose.yml
 ├── docker-compose.override.yml.example
 ├── Makefile
+├── README.md
+├── LICENSE
+├── .gitignore
 └── .github/workflows/ci.yml
 ```
 
