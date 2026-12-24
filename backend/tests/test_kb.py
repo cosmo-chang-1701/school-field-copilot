@@ -80,6 +80,34 @@ def test_long_text_without_punctuation_is_hard_cut(
     assert chunks[0].content + "".join(c.content[3:] for c in chunks[1:]) == body
 
 
+@pytest.mark.parametrize(
+    ("line", "name"),
+    [
+        ("# a #", "a"),
+        ("# a # #", "a #"),
+        ("# ##", "##"),
+        ("# a#", "a#"),
+        ("# a\t##  ", "a"),
+        ("# x" + " " * 200_000 + "y", ("x" + " " * 200_000)[:200]),
+    ],
+)
+def test_heading_trailing_hashes(line: str, name: str) -> None:
+    """收尾的 # 須前有空白才去除；長空白行不會卡住。"""
+    chunks = chunk_document("文件", f"{line}\n\n內文。")
+
+    assert [c.section_path for c in chunks] == [f"文件 > {name}"]
+
+
+def test_heading_name_is_capped_after_title_comparison() -> None:
+    """路徑中的標題名稱限 200 字；同名 H1 以完整名稱比較。"""
+    title = "甲" * 200
+    content = f"# {title}\n\n內文。\n\n# {title}乙\n\n內文。"
+
+    paths = [c.section_path for c in chunk_document(title, content)]
+
+    assert paths == [title, f"{title} > {title}"]
+
+
 def test_insert_document_writes_chunks_without_commit() -> None:
     """入庫寫入文件與分塊，交易由呼叫端控制。"""
     conn = db.connect(":memory:")

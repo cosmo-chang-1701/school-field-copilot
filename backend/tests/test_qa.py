@@ -10,7 +10,7 @@ from app import config, db
 from app.models import AnswerSentence, Citation
 from app.seed import seed
 from app.services.kb import insert_document
-from app.services import qa
+from app.services import llm, qa
 from app.services.qa import (
     ask,
     build_answer,
@@ -340,3 +340,105 @@ def test_seed_answers_match_models(conn: sqlite3.Connection) -> None:
         sentences = [AnswerSentence(**s) for s in json.loads(row["answer_json"])]
         citations = [Citation(**c) for c in json.loads(row["citations_json"])]
         assert filter_sentences(sentences, citations, contents) == (sentences, citations)
+
+
+QUESTION = "事假要提前幾天申請？"
+FAKE = "全校師生可免費搭乘太空船"
+
+
+def _enable_llm(monkeypatch: pytest.MonkeyPatch, reply: str | Exception) -> list:
+    """開啟 LLM 並以假回覆取代呼叫；回傳收到的訊息清單。"""
+    calls: list = []
+
+    def chat(messages: list[dict[str, str]]) -> str:
+        calls.append(messages)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(config, "LLM_BASE_URL", "http://127.0.0.1:9/v1")
+    monkeypatch.setattr(config, "LLM_MODEL", "m")
+    monkeypatch.setattr(llm, "chat", chat)
+    return calls
+
+
+def _reply(*sentences: tuple[str, int, str]) -> str:
+    """組出模型回覆的 JSON。"""
+    return json.dumps(
+        {
+            "sentences": [
+                {"text": text, "citations": [{"chunk_id": cid, "quote": quote}]}
+                for text, cid, quote in sentences
+            ]
+        },
+        ensure_ascii=False,
+    )
+
+
+def test_llm_answer_keeps_only_verified_sentences(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """無效句子與未提供分塊的引文被剔除；引文中繼資料取自分塊。"""
+    retriever = _fixed(conn, 0.9)
+    chunk = retriever.hits[0].chunk
+    quote = chunk.content[-20:]
+    reply = _reply(
+        (FAKE, chunk.chunk_id, FAKE),
+        (quote, chunk.chunk_id + 1, quote),
+        (quote, chunk.chunk_id, quote),
+    )
+    calls = _enable_llm(monkeypatch, f"```json\n{reply}\n```")
+    result = build_answer(conn, QUESTION, retriever=retriever)
+
+    assert not result.refused and result.confidence == "high"
+    assert [s.text for s in result.sentences] == [quote]
+    (citation,) = result.citations
+    assert result.sentences[0].citation_ids == [citation.id] == ["c2"]
+    assert citation.document_title == chunk.document_title
+    assert citation.section_path == chunk.section_path
+    assert chunk.content in json.loads(calls[0][1]["content"])["段落"][0]["content"]
+
+
+@pytest.mark.parametrize("reply", ['{"sentences": []}', _reply((FAKE, -1, FAKE))])
+def test_llm_answer_without_valid_sentence_is_refused(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, reply: str
+) -> None:
+    """空陣列或引用未提供的分塊時拒答。"""
+    _enable_llm(monkeypatch, reply)
+    result = build_answer(conn, QUESTION)
+    assert result.refused and result.confidence == "low" and not result.citations
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        llm.LLMError("逾時"),
+        "不是 JSON",
+        "[]",
+        '{"sentences": "x"}',
+        '{"sentences": [{"text": "a", "citations": [{"chunk_id": "1", "quote": "a"}]}]}',
+    ],
+)
+def test_llm_failure_falls_back_to_extraction(
+    conn: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reply: str | Exception,
+) -> None:
+    """呼叫失敗或格式不符時結果與抽取式相同；log 不含提問與回覆。"""
+    expected = build_answer(conn, QUESTION)
+    _enable_llm(monkeypatch, reply)
+    assert build_answer(conn, QUESTION) == expected
+    assert "問答組句失敗" in caplog.text
+    assert QUESTION not in caplog.text and "不是 JSON" not in caplog.text
+
+
+def test_llm_not_called_below_threshold_or_when_opted_out(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """低於門檻直接拒答；use_llm=False 走抽取式。"""
+    expected = build_answer(conn, QUESTION)
+    calls = _enable_llm(monkeypatch, '{"sentences": []}')
+    assert build_answer(conn, QUESTION, retriever=_fixed(conn, 0.01)).refused
+    assert build_answer(conn, QUESTION, use_llm=False) == expected
+    assert not calls

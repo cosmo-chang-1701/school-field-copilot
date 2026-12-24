@@ -20,3 +20,4 @@
 | §8 | [明確排除（Out of Scope）](spec/08-out-of-scope.md) |
 | §9 | [Docker 與 CI 規格](spec/09-docker-ci.md) |
 | §10 | [實作里程碑與驗收定義（DoD）](spec/10-milestones.md) |
+| §11 | [HTTP API 契約](spec/11-api.md) |

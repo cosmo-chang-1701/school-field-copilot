@@ -47,6 +47,14 @@ MODEL_CACHE_DIR: Path = Path(
 # 抽取式回答
 ANSWER_MAX_SENTENCES: int = _env_int("ANSWER_MAX_SENTENCES", 3)
 
+# 選配 LLM（OpenAI-compatible）；網址與模型都有值才開啟，本機服務可省略金鑰。
+LLM_BASE_URL: str = os.environ.get("LLM_BASE_URL") or ""
+LLM_MODEL: str = os.environ.get("LLM_MODEL") or ""
+LLM_API_KEY: str = os.environ.get("LLM_API_KEY") or ""
+LLM_TIMEOUT_SECONDS: float = _env_float("LLM_TIMEOUT_SECONDS", 15)
+# 同時進行的呼叫上限；逾時後仍在執行的背景執行緒也佔名額。
+LLM_MAX_CONCURRENT_CALLS: int = _env_int("LLM_MAX_CONCURRENT_CALLS", 8)
+
 # 文件分塊
 CHUNK_MAX_CHARS: int = _env_int("CHUNK_MAX_CHARS", 450)
 CHUNK_OVERLAP_CHARS: int = _env_int("CHUNK_OVERLAP_CHARS", 60)
@@ -57,3 +65,16 @@ CITATION_NGRAM_MIN_COVERAGE: float = _env_float("CITATION_NGRAM_MIN_COVERAGE", 0
 
 # 待更新文件判定
 DOCUMENT_STALE_DAYS: int = _env_int("DOCUMENT_STALE_DAYS", 180)
+
+# 單一文件分塊上限
+MAX_CHUNKS_PER_DOCUMENT: int = _env_int("MAX_CHUNKS_PER_DOCUMENT", 200)
+# 同時進行重排序的上限
+RERANK_MAX_CONCURRENCY: int = _env_int("RERANK_MAX_CONCURRENCY", 2)
+
+# API 輸入上限
+UPLOAD_MAX_BYTES: int = _env_int("UPLOAD_MAX_BYTES", 1_048_576)
+QUERY_MAX_CHARS: int = _env_int("QUERY_MAX_CHARS", 500)
+
+# 自評省時預設值（分鐘）
+FEEDBACK_DEFAULT_SAVED_MINUTES: int = _env_int("FEEDBACK_DEFAULT_SAVED_MINUTES", 5)
+EXPORT_DEFAULT_SAVED_MINUTES: int = _env_int("EXPORT_DEFAULT_SAVED_MINUTES", 15)
