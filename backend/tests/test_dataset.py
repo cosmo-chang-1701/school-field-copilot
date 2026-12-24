@@ -42,7 +42,7 @@ def _assert_item_shape(q: dict) -> None:
 
 @pytest.mark.parametrize(
     ("items", "prefix", "total", "answerable"),
-    [(DATASET, "q", 15, 12), (CALIBRATION, "c", 12, 8)],
+    [(DATASET, "q", 15, 12), (CALIBRATION, "c", 27, 20)],
 )
 def test_structure(
     items: list[dict], prefix: str, total: int, answerable: int
@@ -98,3 +98,16 @@ def test_queries_do_not_copy_documents() -> None:
     for q in ALL_ITEMS:
         if q["answerable"]:
             assert all(_common_length(q["query"], c) < 8 for c in CONTENTS.values())
+
+
+def test_dataset_quotes_are_fresh() -> None:
+    """驗收題的 evidence 不得與校準集、困難題的引文相同或互相包含。"""
+    used = [e["quote"] for q in CALIBRATION + HARD for e in q["evidence"]]
+    reused = [
+        q["id"]
+        for q in DATASET
+        if any(
+            e["quote"] in old or old in e["quote"] for e in q["evidence"] for old in used
+        )
+    ]
+    assert not reused
