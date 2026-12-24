@@ -1,7 +1,7 @@
 # CLAUDE.md — school-field-copilot
 
 本專案為「校園現場陪跑助理 Field Copilot」（公開 Repo，MIT License），面向一般學校教師與行政人員的知識查詢與文書草稿助理。
-完整功能、資料模型、演算法與驗收標準請以 **`docs/field-copilot-spec.md`** 為唯一事實來源（Single Source of Truth）。
+完整功能、資料模型、演算法與驗收標準請以 **`docs/SPEC.md`**（索引）與 **`docs/spec/`**（各章節）為唯一事實來源（Single Source of Truth）。
 
 ## 1. 常用開發與驗證指令
 
@@ -78,7 +78,7 @@ docker compose --profile tools run --rm mcp
 ## 3. 絕對不可違反的紅線
 
 1. **零外部依賴預設路徑**：在未設定任何 LLM API Key 的狀態下，所有核心功能（問答、引文、拒答、草稿生成、術語替換、核准、匯出、看板）必須完整運作（不需 API Key；本機重排序模型首次下載後可離線）。
-2. **嚴守 Out of Scope**：禁止實作 `docs/field-copilot-spec.md` 第 8 節明確排除之項目（如自動寄送訊息、SSO、向量資料庫、`.docx`/`.pdf` 解析、SSE 串流等）。
+2. **嚴守 Out of Scope**：禁止實作 `docs/SPEC.md` 第 8 節明確排除之項目（如自動寄送訊息、SSO、向量資料庫、`.docx`/`.pdf` 解析、SSE 串流等）。
 3. **人在迴路雙重擋**：高風險草稿未經 `manager` 核准、低風險草稿未經確認前，UI 按鈕 disabled 且 API 回傳 `409 Conflict`；放行後鎖定不可編輯。
 4. **公開與安全規範**：
    * 全 Repo 禁止出現真實學校或組織名稱、標誌、個資、密鑰或本機絕對路徑。
@@ -86,7 +86,7 @@ docker compose --profile tools run --rm mcp
 
 ## 4. 開發與驗收工作流
 
-* 依 `docs/field-copilot-spec.md` 的里程碑順序推進：**M1（資料層＋檢索＋評估）→ M2（後端 API＋測試）→ M3（前端五頁）→ M4（MCP＋Docker＋CI）**。
+* 依 `docs/SPEC.md` 的里程碑順序推進：**M1（資料層＋檢索＋評估）→ M2（後端 API＋測試）→ M3（前端五頁）→ M4（MCP＋Docker＋CI）**。
 * 每次完成一個里程碑或重大修改後，必須執行對應檢查並確認全數通過：
   1. `pytest backend/tests`
   2. `cd frontend && npx tsc --noEmit && npm run build`
