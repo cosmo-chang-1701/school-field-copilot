@@ -1,0 +1,257 @@
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { api, ApiError } from "../../api/client";
+import type { Role } from "../../api/types";
+import { CharCount, ErrorNotice } from "../../components/ui";
+import { charCount } from "../../format";
+import { useAction } from "../../hooks";
+
+const MAX_BYTES = 1024 * 1024;
+const TITLE_MAX = 200;
+const FIELD_MAX = 100;
+
+const EMPTY_SHARED = {
+  category: "",
+  owner_role: "",
+  doc_version: "",
+  published_date: "",
+};
+const EMPTY_PASTE = { title: "", content: "" };
+
+const SHARED_TEXT_FIELDS = [
+  ["category", "分類"],
+  ["owner_role", "負責角色"],
+  ["doc_version", "版本"],
+] as const;
+
+function invalid(message: string): ApiError {
+  return new ApiError(0, "CLIENT_VALIDATION", message);
+}
+
+function checkTitle(title: string) {
+  if (charCount(title.trim().replace(/\s+/g, " ")) > TITLE_MAX) {
+    throw invalid(`文件標題最多 ${TITLE_MAX} 字。`);
+  }
+}
+
+type Props = {
+  role: Role;
+  canEdit: boolean;
+  onCreated: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+};
+
+export function NewDocument({ role, canEdit, onCreated, onDirtyChange }: Props) {
+  const [shared, setShared] = useState(EMPTY_SHARED);
+  const [file, setFile] = useState<File | null>(null);
+  const [uploadTitle, setUploadTitle] = useState("");
+  const [paste, setPaste] = useState(EMPTY_PASTE);
+  const [added, setAdded] = useState<{
+    form: "upload" | "paste";
+    title: string;
+  } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const uploading = useAction();
+  const pasting = useAction();
+  const busy = uploading.busy || pasting.busy;
+
+  const dirty =
+    file !== null ||
+    [uploadTitle, ...Object.values(paste), ...Object.values(shared)].some(
+      (value) => value !== "",
+    );
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+
+  /** 只回傳有填寫的共用欄位。 */
+  function sharedValues(): Record<string, string> {
+    for (const [name, label] of SHARED_TEXT_FIELDS) {
+      if (charCount(shared[name].trim()) > FIELD_MAX) {
+        throw invalid(`${label}最多 ${FIELD_MAX} 字。`);
+      }
+    }
+    if (dateRef.current?.validity.badInput) {
+      throw invalid("發布日期不完整或格式錯誤。");
+    }
+    return Object.fromEntries(
+      Object.entries(shared)
+        .map(([name, value]) => [name, value.trim()])
+        .filter(([, value]) => value !== ""),
+    );
+  }
+
+  function submitUpload(event: FormEvent) {
+    event.preventDefault();
+    void uploading.run(async () => {
+      setAdded(null);
+      if (!file) throw invalid("請先選擇檔案。");
+      if (!/\.(md|txt)$/i.test(file.name)) {
+        throw invalid("只接受 .md 或 .txt 檔案。");
+      }
+      if (file.size > MAX_BYTES) throw invalid("檔案超過 1 MB 上限。");
+      checkTitle(uploadTitle);
+      const form = new FormData();
+      form.append("file", file);
+      if (uploadTitle.trim()) form.append("title", uploadTitle);
+      for (const [name, value] of Object.entries(sharedValues())) {
+        form.append(name, value);
+      }
+      const created = await api.uploadDocument(role, form);
+      setFile(null);
+      if (fileRef.current) fileRef.current.value = "";
+      setUploadTitle("");
+      setShared(EMPTY_SHARED);
+      setAdded({ form: "upload", title: created.title });
+      onCreated();
+    });
+  }
+
+  function submitPaste(event: FormEvent) {
+    event.preventDefault();
+    void pasting.run(async () => {
+      setAdded(null);
+      if (!paste.title.trim()) throw invalid("請填寫文件標題。");
+      checkTitle(paste.title);
+      if (!paste.content.trim()) throw invalid("請填寫文件內容。");
+      if (new TextEncoder().encode(paste.content).length > MAX_BYTES) {
+        throw invalid("文件內容超過 1 MB 上限。");
+      }
+      const created = await api.pasteDocument(role, {
+        ...paste,
+        ...sharedValues(),
+      });
+      setPaste(EMPTY_PASTE);
+      setShared(EMPTY_SHARED);
+      setAdded({ form: "paste", title: created.title });
+      onCreated();
+    });
+  }
+
+  return (
+    <>
+      <h3>新增文件</h3>
+      {!canEdit && <p className="hint">新增文件需切換為行政人員或主管。</p>}
+      {canEdit && (
+        <>
+          <p className="hint">
+            本站為示範用途，請勿上傳或貼上任何真實個人資料。
+          </p>
+          <fieldset className="form" disabled={busy}>
+            <legend>選填欄位（上傳與貼上共用）</legend>
+            {SHARED_TEXT_FIELDS.map(([name, label]) => (
+              <div className="field" key={name}>
+                <label htmlFor={`kb-${name}`}>{label}</label>
+                <input
+                  id={`kb-${name}`}
+                  value={shared[name]}
+                  onChange={(event) =>
+                    setShared({ ...shared, [name]: event.target.value })
+                  }
+                />
+                <CharCount value={shared[name]} max={FIELD_MAX} />
+              </div>
+            ))}
+            <div className="field">
+              <label htmlFor="kb-published-date">發布日期</label>
+              <input
+                id="kb-published-date"
+                type="date"
+                ref={dateRef}
+                value={shared.published_date}
+                onChange={(event) =>
+                  setShared({ ...shared, published_date: event.target.value })
+                }
+              />
+            </div>
+          </fieldset>
+
+          <form
+            className="form card"
+            aria-label="上傳檔案"
+            onSubmit={submitUpload}
+          >
+            <div className="field">
+              <label htmlFor="kb-file">
+                選擇檔案（.md 或 .txt，1 MB 以內）
+              </label>
+              <input
+                id="kb-file"
+                type="file"
+                accept=".md,.txt"
+                ref={fileRef}
+                disabled={busy}
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              />
+              {file && <span className="hint">目前已選擇：{file.name}</span>}
+            </div>
+            <div className="field">
+              <label htmlFor="kb-upload-title">文件標題</label>
+              <input
+                id="kb-upload-title"
+                aria-describedby="kb-upload-title-hint"
+                value={uploadTitle}
+                disabled={busy}
+                onChange={(event) => setUploadTitle(event.target.value)}
+              />
+              <span id="kb-upload-title-hint" className="hint">
+                選填；未填時使用檔名。
+              </span>
+              <CharCount value={uploadTitle} max={TITLE_MAX} />
+            </div>
+            <ErrorNotice error={uploading.error} />
+            {added?.form === "upload" && (
+              <p role="status">已新增：{added.title}</p>
+            )}
+            <div className="actions">
+              <button type="submit" className="btn-primary" disabled={busy}>
+                上傳檔案
+              </button>
+            </div>
+          </form>
+
+          <form
+            className="form card"
+            aria-label="貼上文字"
+            onSubmit={submitPaste}
+          >
+            <div className="field">
+              <label htmlFor="kb-paste-title">文件標題</label>
+              <input
+                id="kb-paste-title"
+                required
+                value={paste.title}
+                disabled={busy}
+                onChange={(event) =>
+                  setPaste({ ...paste, title: event.target.value })
+                }
+              />
+              <CharCount value={paste.title} max={TITLE_MAX} />
+            </div>
+            <div className="field">
+              <label htmlFor="kb-paste-content">文件內容</label>
+              <textarea
+                id="kb-paste-content"
+                required
+                value={paste.content}
+                disabled={busy}
+                onChange={(event) =>
+                  setPaste({ ...paste, content: event.target.value })
+                }
+              />
+            </div>
+            <ErrorNotice error={pasting.error} />
+            {added?.form === "paste" && (
+              <p role="status">已新增：{added.title}</p>
+            )}
+            <div className="actions">
+              <button type="submit" className="btn-primary" disabled={busy}>
+                新增文件
+              </button>
+            </div>
+          </form>
+        </>
+      )}
+    </>
+  );
+}

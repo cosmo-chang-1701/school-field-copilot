@@ -1,0 +1,41 @@
+.kb h3 {
+  margin-top: 2rem;
+}
+
+.kb input,
+.kb select,
+.kb textarea {
+  min-width: 0;
+}
+
+.kb .actions {
+  align-items: center;
+}
+
+.kb .kb-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin-block: 0.5rem;
+}
+
+.kb .kb-meta > div {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.kb .kb-meta dt {
+  flex-shrink: 0;
+}
+
+.kb .kb-meta dt::after {
+  content: "：";
+}
+
+.kb .kb-meta dd {
+  margin: 0;
+}
+
+.kb h4 {
+  margin-block: 0;
+}
