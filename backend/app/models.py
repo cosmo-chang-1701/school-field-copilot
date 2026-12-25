@@ -84,6 +84,21 @@ class DocumentDetail(DocumentSummary):
     content: str
 
 
+class ChunkDetail(BaseModel):
+    """一個分塊的原文與所屬文件資訊。"""
+
+    chunk_id: int
+    content: str
+    section_path: str
+    document_id: int
+    document_title: str
+    doc_version: str
+    published_date: str
+    owner_role: str
+    status: DocumentStatus
+    needs_update: bool
+
+
 class DocumentPaste(BaseModel):
     """貼上純文字入庫的請求。"""
 
@@ -271,3 +286,41 @@ class MetricsResponse(BaseModel):
     draft_approval_rate: float | None
     open_unanswered: int
     saved_minutes: int
+
+
+class Passage(BaseModel):
+    """一個達到檢索門檻的段落。"""
+
+    chunk_id: int
+    document_id: int
+    document_title: str
+    section_path: str
+    content: str
+    score: float
+
+
+class SearchResult(BaseModel):
+    """知識搜尋結果；沒有達門檻的段落時 found 為 False。"""
+
+    found: bool
+    message: str
+    passages: list[Passage]
+
+
+class UnansweredList(BaseModel):
+    """未解問題清單。"""
+
+    items: list[UnansweredQuestion]
+
+
+class DraftReceipt(BaseModel):
+    """經 MCP 建立草稿的回執；刻意不含草稿內文。"""
+
+    id: int
+    title: str
+    draft_type: DraftType
+    risk_level: RiskLevel
+    status: DraftStatus
+    glossary_replacements: list[GlossaryReplacement]
+    source_documents: list[SourceDocument]
+    message: str

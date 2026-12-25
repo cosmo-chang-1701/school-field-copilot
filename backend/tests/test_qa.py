@@ -9,6 +9,7 @@ import pytest
 from app import config, db
 from app.models import AnswerSentence, Citation
 from app.seed import seed
+from app.services.errors import InvalidInputError
 from app.services.kb import insert_document
 from app.services import llm, qa
 from app.services.qa import (
@@ -442,3 +443,28 @@ def test_llm_not_called_below_threshold_or_when_opted_out(
     assert build_answer(conn, QUESTION, retriever=_fixed(conn, 0.01)).refused
     assert build_answer(conn, QUESTION, use_llm=False) == expected
     assert not calls
+
+
+def test_search_passages_filters_by_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """只回傳達門檻的段落且不寫入；空白查詢沿用 EMPTY_QUERY。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        retriever = NgramBM25Retriever.from_connection(conn)
+        changes = conn.total_changes
+        monkeypatch.setattr(config, "RETRIEVAL_MIN_SCORE", 0.125)
+        found = qa.search_passages(conn, "事假一年有幾天？", retriever=retriever)
+        monkeypatch.setattr(config, "RETRIEVAL_MIN_SCORE", 1.1)
+        empty = qa.search_passages(conn, "事假一年有幾天？", retriever=retriever)
+        with pytest.raises(InvalidInputError) as caught:
+            qa.search_passages(conn, "？！ ", retriever=retriever)
+        assert conn.total_changes == changes
+    finally:
+        conn.close()
+
+    assert found and all(hit.score >= 0.125 for hit in found)
+    assert empty == []
+    assert caught.value.code == "EMPTY_QUERY"
