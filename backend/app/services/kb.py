@@ -15,7 +15,12 @@ from datetime import date, datetime, timezone
 from itertools import islice
 
 from app import config, db
-from app.models import DocumentDetail, DocumentSummary, GlossaryTerm
+from app.models import (
+    ChunkDetail,
+    DocumentDetail,
+    DocumentSummary,
+    GlossaryTerm,
+)
 from app.services.errors import (
     ConflictError,
     InvalidInputError,
@@ -244,6 +249,22 @@ def get_document(conn: sqlite3.Connection, document_id: int) -> DocumentDetail:
     if row is None:
         raise _not_found()
     return DocumentDetail(
+        **dict(row), needs_update=_needs_update(row["status"], row["published_date"])
+    )
+
+
+def get_chunk(conn: sqlite3.Connection, chunk_id: int) -> ChunkDetail:
+    """回傳分塊原文與所屬文件資訊；不存在時拋出 NotFoundError。"""
+    row = conn.execute(
+        "SELECT c.id AS chunk_id, c.content, c.section_path, d.id AS document_id,"
+        " d.title AS document_title, d.doc_version, d.published_date, d.owner_role,"
+        " d.status FROM chunks c JOIN documents d ON d.id = c.document_id"
+        " WHERE c.id = ?",
+        (chunk_id,),
+    ).fetchone()
+    if row is None:
+        raise NotFoundError("CHUNK_NOT_FOUND", "找不到指定的段落。")
+    return ChunkDetail(
         **dict(row), needs_update=_needs_update(row["status"], row["published_date"])
     )
 

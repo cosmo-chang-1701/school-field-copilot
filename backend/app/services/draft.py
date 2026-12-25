@@ -273,8 +273,12 @@ def create_draft(
     *,
     role: str = "teacher",
     retriever: Retriever | None = None,
+    submit: bool = False,
 ) -> DraftDetail:
-    """生成範本草稿並寫入資料庫；檢索與 LLM 呼叫在交易外完成。"""
+    """生成範本草稿並寫入資料庫；檢索與 LLM 呼叫在交易外完成。
+
+    submit 為 True 時在同一交易直接送審（pending_review），稽核依序為 create、submit。
+    """
     terms = [
         (row["source_term"], row["target_term"])
         for row in conn.execute("SELECT source_term, target_term FROM glossary")
@@ -294,7 +298,7 @@ def create_draft(
             "INSERT INTO drafts (title, draft_type, risk_level, input_payload_json,"
             " content, source_document_ids_json, glossary_replacements_json, status,"
             " created_by_role, is_seed, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, 0, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
             (
                 title,
                 data.draft_type,
@@ -303,12 +307,15 @@ def create_draft(
                 _append_references(body, references),
                 db.dumps(document_ids),
                 db.dumps([item.model_dump(by_alias=True) for item in replacements]),
+                "pending_review" if submit else "draft",
                 role,
                 now,
                 now,
             ),
         ).lastrowid
         _audit(conn, draft_id, "create", role)
+        if submit:
+            _audit(conn, draft_id, "submit", role)
         return get_draft(conn, draft_id)
 
 

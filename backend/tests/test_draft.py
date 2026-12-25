@@ -297,3 +297,27 @@ def test_long_chinese_numeral_run_is_discarded_quickly(
     assert time.monotonic() - started < 2
     assert result.content.startswith(draft.build_skeleton(_NOTICE))
     assert "一一" not in result.content
+
+
+@pytest.mark.parametrize("draft_type", ["parent_notice", "activity_record"])
+def test_create_draft_can_submit_in_one_transaction(draft_type: str) -> None:
+    """submit=True 直接成為 pending_review，稽核依序為 create、submit。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        detail = draft.create_draft(
+            conn,
+            DraftCreate(draft_type=draft_type, title="測試", points=["要點"]),
+            role="mcp_agent",
+            retriever=NgramBM25Retriever.from_connection(conn),
+            submit=True,
+        )
+    finally:
+        conn.close()
+
+    assert detail.status == "pending_review"
+    assert [(a.action, a.actor_role) for a in detail.audit_log] == [
+        ("create", "mcp_agent"),
+        ("submit", "mcp_agent"),
+    ]
