@@ -1,0 +1,53 @@
+.drafts-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.drafts-layout > * {
+  margin: 0;
+}
+
+.drafts-fieldset {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.drafts-item,
+.drafts-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.drafts-item {
+  width: 100%;
+  text-align: left;
+}
+
+.drafts-item[aria-current="true"] {
+  border-width: 4px;
+}
+
+.drafts-item-title {
+  flex-basis: 100%;
+  font-weight: 700;
+}
+
+.drafts-item[aria-current="true"] .drafts-item-title {
+  text-decoration: underline;
+}
+
+.drafts-rejection {
+  padding: 0.75rem 1rem;
+  border: 3px double var(--danger);
+}
+
+.drafts-content {
+  min-height: 20rem;
+}
