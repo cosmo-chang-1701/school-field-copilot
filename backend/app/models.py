@@ -198,8 +198,14 @@ class DraftUpdate(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
 
 
-class ReviewRequest(BaseModel):
-    """核准或退回的備註。"""
+class ReleaseRequest(BaseModel):
+    """放行動作的請求：呼叫端看過的草稿版本。"""
+
+    content_version: str
+
+
+class ReviewRequest(ReleaseRequest):
+    """核准或退回的版本與備註。"""
 
     note: str = Field(default="", max_length=1000)
 
@@ -250,6 +256,7 @@ class DraftDetail(DraftSummary):
     """草稿完整內容。"""
 
     content: str
+    content_version: str
     input_payload: dict[str, Any]
     source_documents: list[SourceDocument]
     glossary_replacements: list[GlossaryReplacement]

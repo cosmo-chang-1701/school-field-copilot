@@ -52,11 +52,13 @@
 - **術語替換**：
   - 依 `source_term` 長度由長到短排序，編譯為**單一正則表達式（single-pass alternation）**執行一次掃描替換，杜絕二次嵌套替換。
   - 記錄並回傳 `[{ "from": "...", "to": "...", "count": N }]`。
+- **參考依據**：引文逐字附在內文末的清單，不做術語替換；多行引文自第二行起縮排兩個半形空格（空行不縮排），使其留在同一清單項目內。
 - **狀態轉換規則**：
   - 高風險：`draft` → `pending_review` → `approved` | `rejected` → `exported`
   - 低風險：`draft` → `self_confirmed` → `exported`（亦允許走 `pending_review`）
   - `rejected` 必須填寫退回備註；允許退回者／建立者修改後轉回 `draft` 或直接重新 `pending_review`。
   - **鎖定防呆**：進入 `approved`、`self_confirmed`、`exported` 後禁止編輯內容。
+  - **版本檢查**：核准、退回與自評確認須帶呼叫端看過的 `content_version`（標題與內文以 JSON 陣列編碼後的 SHA-256，不存資料庫）。比對與狀態更新在同一交易內，不符時回 `409`（`DRAFT_CHANGED`），狀態與稽核不變；前端載入最新草稿後由使用者重新操作，不自動重送。
   - **匯出閘門**：非 `approved` / `self_confirmed` / `exported` 狀態呼叫匯出或複製 API，一律回傳 `409 Conflict`（`{"error_code": "DRAFT_NOT_APPROVED"}`）。
   - **匯出格式**：
     1. 下載 `.md` 檔案。

@@ -85,10 +85,11 @@ def test_full_flow_updates_metrics(client: TestClient) -> None:
     assert early.status_code == 409
     assert early.json()["error_code"] == "DRAFT_NOT_APPROVED"
     assert client.post(f"{draft_url}/submit").status_code == 200
-    own = client.post(f"{draft_url}/approve")
+    release = {"content_version": created.json()["content_version"]}
+    own = client.post(f"{draft_url}/approve", json=release)
     assert own.status_code == 403
     assert own.json()["error_code"] == "FORBIDDEN"
-    approved = client.post(f"{draft_url}/approve", headers=MANAGER)
+    approved = client.post(f"{draft_url}/approve", json=release, headers=MANAGER)
     assert approved.status_code == 200, approved.text
 
     line = client.post(f"{draft_url}/export", json={"format": "line"})

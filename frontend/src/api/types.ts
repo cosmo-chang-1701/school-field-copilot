@@ -133,7 +133,11 @@ export type DraftUpdate = {
   content: string;
 };
 
-export type ReviewRequest = {
+export type ReleaseRequest = {
+  content_version: string;
+};
+
+export type ReviewRequest = ReleaseRequest & {
   note?: string;
 };
 
@@ -169,6 +173,7 @@ export type DraftSummary = {
 
 export type DraftDetail = DraftSummary & {
   content: string;
+  content_version: string;
   input_payload: Record<string, unknown>;
   source_documents: SourceDocument[];
   glossary_replacements: GlossaryReplacement[];

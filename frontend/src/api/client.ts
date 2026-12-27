@@ -16,6 +16,8 @@ import type {
   FeedbackResult,
   GlossaryTerm,
   MetricsResponse,
+  ReleaseRequest,
+  ReviewRequest,
   Role,
   UnansweredClose,
   UnansweredQuestion,
@@ -139,12 +141,12 @@ export const api = {
     request<DraftDetail>(role, "PUT", `/api/drafts/${id}`, body),
   submitDraft: (role: Role, id: number) =>
     request<DraftDetail>(role, "POST", `/api/drafts/${id}/submit`),
-  confirmDraft: (role: Role, id: number) =>
-    request<DraftDetail>(role, "POST", `/api/drafts/${id}/confirm`),
-  approveDraft: (role: Role, id: number, note: string) =>
-    request<DraftDetail>(role, "POST", `/api/drafts/${id}/approve`, { note }),
-  rejectDraft: (role: Role, id: number, note: string) =>
-    request<DraftDetail>(role, "POST", `/api/drafts/${id}/reject`, { note }),
+  confirmDraft: (role: Role, id: number, body: ReleaseRequest) =>
+    request<DraftDetail>(role, "POST", `/api/drafts/${id}/confirm`, body),
+  approveDraft: (role: Role, id: number, body: ReviewRequest) =>
+    request<DraftDetail>(role, "POST", `/api/drafts/${id}/approve`, body),
+  rejectDraft: (role: Role, id: number, body: ReviewRequest) =>
+    request<DraftDetail>(role, "POST", `/api/drafts/${id}/reject`, body),
   exportDraft: (role: Role, id: number, body: ExportRequest) =>
     request<ExportResult>(role, "POST", `/api/drafts/${id}/export`, body),
 

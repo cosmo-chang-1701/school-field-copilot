@@ -27,7 +27,8 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const CHANGED = "草稿內容已變更，請重新閱讀後再操作";
-const RELEASED_DIFFERENT = "放行的內容與您閱讀的版本不同，請重新檢查";
+const STATUS_CHANGED = "草稿狀態已變更，已載入最新版本";
+const SUBMITTED_DIFFERENT = "已送審，但內容已被他人修改，請重新閱讀";
 
 type Edits = { title: string; content: string };
 
@@ -72,7 +73,6 @@ export function DraftPanel({
   const [note, setNote] = useState("");
   const [minutes, setMinutes] = useState<SavedMinutes>(15);
   const [notice, setNotice] = useState("");
-  const [warning, setWarning] = useState("");
   const [lineText, setLineText] = useState<string | null>(null);
   const action = useAction();
   const mounted = useRef(true);
@@ -141,7 +141,6 @@ export function DraftPanel({
 
   function start(work: () => Promise<void>) {
     setNotice("");
-    setWarning("");
     void action.run(work);
   }
 
@@ -154,41 +153,40 @@ export function DraftPanel({
 
   function submit() {
     start(async () => {
-      apply(await api.submitDraft(role, id));
-      setNotice("已送審");
+      const submitted = await api.submitDraft(role, id);
+      apply(submitted);
+      setNotice(
+        submitted.content_version === draft.content_version
+          ? "已送審"
+          : SUBMITTED_DIFFERENT,
+      );
     });
   }
 
-  /** 放行前先取得最新草稿，與畫面不同就不送出放行請求。 */
-  function release(send: () => Promise<DraftDetail>, done: string) {
+  /** 送出審核或確認；草稿已過時則載入最新版本，由使用者重新操作。 */
+  function review(send: () => Promise<DraftDetail>, done: string) {
     start(async () => {
-      const latest = await api.getDraft(role, id);
-      if (!mounted.current) return;
-      if (
-        latest.title !== draft.title ||
-        latest.content !== draft.content ||
-        latest.status !== draft.status
-      ) {
+      let reviewed: DraftDetail;
+      try {
+        reviewed = await send();
+      } catch (failure) {
+        const code = failure instanceof ApiError ? failure.code : "";
+        if (code !== "DRAFT_CHANGED" && code !== "INVALID_TRANSITION") {
+          throw failure;
+        }
+        const latest = await api.getDraft(role, id);
         apply(latest);
-        setNotice(CHANGED);
+        setNotice(
+          code === "DRAFT_CHANGED" ||
+            latest.content_version !== draft.content_version
+            ? CHANGED
+            : STATUS_CHANGED,
+        );
         return;
       }
-      const released = await send();
-      apply(released);
+      apply(reviewed);
       setNote("");
       setNotice(done);
-      // 放行端點不比對版本，比對與放行之間仍可能被他人修改。
-      if (released.title !== draft.title || released.content !== draft.content) {
-        setWarning(RELEASED_DIFFERENT);
-      }
-    });
-  }
-
-  function reject() {
-    start(async () => {
-      apply(await api.rejectDraft(role, id, note));
-      setNote("");
-      setNotice("已退回");
     });
   }
 
@@ -301,7 +299,13 @@ export function DraftPanel({
                 type="button"
                 disabled={!actions.confirm || busy}
                 onClick={() =>
-                  release(() => api.confirmDraft(role, id), "已自評確認")
+                  review(
+                    () =>
+                      api.confirmDraft(role, id, {
+                        content_version: draft.content_version,
+                      }),
+                    "已自評確認",
+                  )
                 }
               >
                 自評確認
@@ -343,7 +347,14 @@ export function DraftPanel({
               className="btn-primary"
               disabled={!actions.review || busy || noteTooLong}
               onClick={() =>
-                release(() => api.approveDraft(role, id, note), "已核准")
+                review(
+                  () =>
+                    api.approveDraft(role, id, {
+                      content_version: draft.content_version,
+                      note,
+                    }),
+                  "已核准",
+                )
               }
             >
               核准
@@ -353,7 +364,16 @@ export function DraftPanel({
               disabled={
                 !actions.review || busy || noteTooLong || note.trim() === ""
               }
-              onClick={reject}
+              onClick={() =>
+                review(
+                  () =>
+                    api.rejectDraft(role, id, {
+                      content_version: draft.content_version,
+                      note,
+                    }),
+                  "已退回",
+                )
+              }
             >
               退回
             </button>
@@ -410,14 +430,6 @@ export function DraftPanel({
 
       {busy && <Loading>處理中…</Loading>}
       {notice && <p role="status">{notice}</p>}
-      {warning && (
-        <div className="error-notice" role="alert">
-          <p>
-            <strong>警告：</strong>
-            {warning}
-          </p>
-        </div>
-      )}
       <ErrorNotice
         error={action.error}
         onRetry={conflict ? discardAndReload : undefined}
