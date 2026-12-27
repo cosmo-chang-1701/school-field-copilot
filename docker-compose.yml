@@ -1,0 +1,70 @@
+# 一鍵啟動：docker compose up --build
+# 不寫頂層 name，讓不同目錄名稱的 checkout 各自擁有 volume；
+# 目錄同名的 checkout 需設定不同的 COMPOSE_PROJECT_NAME。
+
+x-backend-environment: &backend-environment
+  LLM_BASE_URL: ${LLM_BASE_URL:-}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-15}
+  LLM_MAX_CONCURRENT_CALLS: ${LLM_MAX_CONCURRENT_CALLS:-8}
+
+x-backend-volumes: &backend-volumes
+  - app-data:/data
+  - model-cache:/models
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  api:
+    <<: *hardening
+    build: ./backend
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    environment: *backend-environment
+    volumes: *backend-volumes
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  web:
+    <<: *hardening
+    build: ./frontend
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, --spider, "http://127.0.0.1:8080/index.html"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mcp:
+    <<: *hardening
+    # 沿用 api 建置的映像；等 api 健康後才啟動，避免兩邊同時首次建立資料庫。
+    image: ${COMPOSE_PROJECT_NAME}-backend
+    pull_policy: never
+    profiles: [tools]
+    command: [python, -m, mcp_server.server]
+    stdin_open: true
+    init: true
+    environment: *backend-environment
+    volumes: *backend-volumes
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  app-data:
+  model-cache:

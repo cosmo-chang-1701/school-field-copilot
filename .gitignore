@@ -22,3 +22,4 @@ backend/data/
 # 本機設定
 .claude/settings.local.json
 *:Zone.Identifier
+docker-compose.override.yml

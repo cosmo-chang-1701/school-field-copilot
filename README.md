@@ -6,7 +6,7 @@
 
 ## 目前進度
 
-M1、M2、M3 已完成，M4（MCP、Docker、CI）尚未完成。M1 包含資料層、種子資料、檢索、抽取式問答（引文校驗與拒答）與評估；M2 加上 HTTP API（知識庫、提問與回饋、未解問題、草稿流程、看板指標）與選配 LLM；M3 加上五個頁面的前端。
+M1 至 M4 已完成。M1 包含資料層、種子資料、檢索、抽取式問答（引文校驗與拒答）與評估；M2 加上 HTTP API（知識庫、提問與回饋、未解問題、草稿流程、看板指標）與選配 LLM；M3 加上五個頁面的前端；M4 加上 MCP server、Docker Compose、CI 與公開檢核。
 
 ### 已知限制
 
@@ -21,7 +21,89 @@ M1、M2、M3 已完成，M4（MCP、Docker、CI）尚未完成。M1 包含資料
 
 完整規劃見 [規格文件](docs/SPEC.md)。
 
-## 後端
+## Docker 快速開始
+
+只需要 Docker 與 Docker Compose v2，不需本機的 Python 或 Node.js，也不需任何 API Key。在專案根目錄執行：
+
+```bash
+docker compose up --build
+```
+
+啟動後瀏覽 http://localhost:8080 。需要改埠號或啟用 LLM 時，複製 [`.env.example`](.env.example) 為 `.env` 再修改（`.env` 不進版本控制）。
+
+### 重排序模型
+
+模型 `BAAI/bge-reranker-base`（MIT 授權）約 1 GB，不含在映像內。首次提問時下載，或在提問前先執行：
+
+```bash
+make model
+# 沒有 make 時
+docker compose run --rm api python -m app.download_model
+```
+
+下載完成後存放於 `model-cache` volume，之後離線可用。下載期間瀏覽器若先逾時，稍後重試即可。
+
+### 資料保存
+
+```bash
+docker compose --profile tools down      # 停止服務，保留資料與模型
+docker compose --profile tools down -v   # 連同 volume 刪除：資料庫與模型都會消失
+```
+
+資料庫存放於 `app-data` volume，重建映像或容器後仍保留。仍連著的 MCP client 會讓 MCP 容器繼續佔住 volume，刪除 volume 前請先關閉。
+
+### 安全
+
+- 預設只綁定 `127.0.0.1`，其他電腦無法連線。
+- 在 `.env` 設定 `WEB_BIND=0.0.0.0` 會開放給區網。本專案沒有身分驗證，且連線未加密：能連到的人都能自行指定角色（包含主管）、讀取與修改資料。只在可信任的網路使用，不要開放到網際網路。
+- 網頁只接受以 `localhost` 或 IP 位址連線（防 DNS rebinding），區網內請用 `http://<主機 IP>:8080`；使用主機名稱或網域會得到 421。
+- `api` 服務預設不對外開埠。需要時參考 [`docker-compose.override.yml.example`](docker-compose.override.yml.example)，其中也說明如何連線主機上的 LLM。
+
+### 常用指令
+
+`make up`（背景啟動）、`make logs`、`make down`、`make mcp`、`make model`。`make test`、`make typecheck`、`make snapshot` 使用本機開發環境（見下節）；`make check-public` 執行公開檢核。
+
+## MCP
+
+MCP server 以 stdio 提供四個工具，不提供核准、匯出與刪除：
+
+| 工具 | 用途 |
+|---|---|
+| `search_knowledge` | 搜尋知識庫原文段落（唯讀） |
+| `get_citation` | 取得引文原文與文件資訊（唯讀） |
+| `list_unanswered` | 列出未解問題（唯讀） |
+| `create_draft` | 建立草稿並送審 |
+
+`create_draft` 建立的草稿一律為待主管審核，且不回傳內文；須由主管在網頁核准後才可匯出。
+
+使用前先啟動服務並下載模型：
+
+```bash
+docker compose up --build -d
+docker compose run --rm api python -m app.download_model
+```
+
+MCP client 設定範例（路徑換成實際的專案位置）：
+
+```json
+{
+  "mcpServers": {
+    "field-copilot": {
+      "command": "docker",
+      "args": [
+        "compose", "-f", "/path/to/school-field-copilot/docker-compose.yml",
+        "--profile", "tools", "run", "--rm", "-T", "mcp"
+      ]
+    }
+  }
+}
+```
+
+若使用 `docker-compose.override.yml`，在 `args` 的第一個 `-f` 之後再加 `"-f", "/path/to/school-field-copilot/docker-compose.override.yml"`。
+
+不經 Docker 時，在本機開發環境執行 `python -m mcp_server.server`。
+
+## 本機開發：後端
 
 需要 Python 3.12 以上。以下指令在專案根目錄執行。
 
@@ -69,7 +151,7 @@ curl -X POST http://localhost:8000/api/questions \
 
 | 環境變數 | 說明 |
 |---|---|
-| `LLM_BASE_URL` | OpenAI-compatible 服務的基底網址，例如 `http://localhost:11434/v1`；程式會接上 `/chat/completions` |
+| `LLM_BASE_URL` | OpenAI-compatible 服務的基底網址，例如 `http://localhost:11434/v1`；程式會接上 `/chat/completions`。使用 Docker 時，`localhost` 指容器本身，主機上的服務請用 `host.docker.internal`（見 [`docker-compose.override.yml.example`](docker-compose.override.yml.example)） |
 | `LLM_MODEL` | 模型名稱 |
 | `LLM_API_KEY` | 服務需要驗證時填寫 |
 | `LLM_TIMEOUT_SECONDS` | 逾時秒數，預設 15 |
@@ -77,7 +159,7 @@ curl -X POST http://localhost:8000/api/questions \
 
 開啟後，提問、相關文件段落與草稿內容會送往所設定的服務。執行評估（`run_eval.py`）時應保持關閉。
 
-## 前端
+## 本機開發：前端
 
 需要 Node.js `^20.19.0` 或 `>=22.12.0`。先依上一節在 8000 埠啟動後端，再另開終端機啟動前端開發伺服器，瀏覽 http://localhost:5173 ；`/api` 請求由開發伺服器轉送到後端。
 
