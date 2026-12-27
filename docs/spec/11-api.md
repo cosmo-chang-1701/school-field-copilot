@@ -35,11 +35,16 @@
 | GET /api/drafts/{id} | 全部 | — | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND` |
 | PUT /api/drafts/{id} | 全部 | `DraftUpdate` | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `DRAFT_NOT_EDITABLE` |
 | POST /api/drafts/{id}/submit | 全部 | — | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION` |
-| POST /api/drafts/{id}/confirm | 全部 | — | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION`、`DRAFT_REQUIRES_APPROVAL` |
-| POST /api/drafts/{id}/approve | manager | `ReviewRequest`（可省略） | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION` |
-| POST /api/drafts/{id}/reject | manager | `ReviewRequest` | 200 `DraftDetail` | 400 `REJECT_NOTE_REQUIRED`；404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION` |
+| POST /api/drafts/{id}/confirm | 全部 | `ReleaseRequest` | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION`、`DRAFT_REQUIRES_APPROVAL`、`DRAFT_CHANGED` |
+| POST /api/drafts/{id}/approve | manager | `ReviewRequest` | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION`、`DRAFT_CHANGED` |
+| POST /api/drafts/{id}/reject | manager | `ReviewRequest` | 200 `DraftDetail` | 400 `REJECT_NOTE_REQUIRED`；404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION`、`DRAFT_CHANGED` |
 | POST /api/drafts/{id}/export | 全部 | `ExportRequest` | 200 `ExportResult` | 404 `DRAFT_NOT_FOUND`；409 `DRAFT_NOT_APPROVED` |
 | GET /api/metrics | 全部 | query `include_seed`（預設 `true`） | 200 `MetricsResponse` | — |
+
+放行與退回（confirm、approve、reject）的共同規則：
+- 請求本體與其中的 `content_version` 必填，缺少時回 422 `VALIDATION_ERROR`。值取自呼叫端看過的 `DraftDetail.content_version`。
+- 版本與目前的標題、內文不符時回 409 `DRAFT_CHANGED`，狀態與稽核不變。
+- 判斷順序：`DRAFT_NOT_FOUND` → 風險與狀態（`DRAFT_REQUIRES_APPROVAL`、`INVALID_TRANSITION`）→ `DRAFT_CHANGED` → `REJECT_NOTE_REQUIRED`。
 
 上傳與貼上的共同限制：
 - `category`、`owner_role`、`doc_version` 各限 100 字，超過回 422 `VALIDATION_ERROR`。
@@ -93,13 +98,14 @@ UnansweredClose: status: "resolved" | "dismissed"; resolution_note: str | None =
 DraftCreate: draft_type: DraftType; title: str (1–120); date, location, audience, contact: str = "" (max 200);
     points: list[str] (1–20 項，每項 1–500 字)
 DraftUpdate: title: str (1–120); content: str (1–20000)
-ReviewRequest: note: str = "" (max 1000)
+ReleaseRequest: content_version: str（必填）
+ReviewRequest(ReleaseRequest): note: str = "" (max 1000)
 GlossaryReplacement: from: str（Python 屬性名稱 from_term）; to: str; count: int
 SourceDocument: id: int; title: str
 AuditEntry: action, actor_role: str; note: str | None; created_at: str
 DraftSummary: id: int; title: str; draft_type: DraftType; risk_level: RiskLevel; status: DraftStatus;
     created_by_role: str; is_seed: bool; created_at, updated_at: str
-DraftDetail(DraftSummary): content: str; input_payload: object;
+DraftDetail(DraftSummary): content: str; content_version: str（標題與內文的 SHA-256）; input_payload: object;
     source_documents: SourceDocument[]; glossary_replacements: GlossaryReplacement[];
     audit_log: AuditEntry[]
 ExportRequest: format: "md" | "line"; saved_minutes: SavedMinutes = 15

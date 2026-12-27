@@ -39,6 +39,12 @@ def _create(client: TestClient, draft_type: str = "weekly_summary", **fields) ->
     return response.json()
 
 
+def _version(client: TestClient, draft_id: int) -> str:
+    """目前版本；草稿讀不到時給任意值，讓請求本體仍合格式。"""
+    response = client.get(f"/api/drafts/{draft_id}")
+    return response.json().get("content_version", "unknown")
+
+
 def _act(client: TestClient, draft_id: int, action: str, headers=None, **body):
     """執行狀態動作。"""
     if action == "edit":
@@ -48,6 +54,8 @@ def _act(client: TestClient, draft_id: int, action: str, headers=None, **body):
         body = {"format": "md"} | body
     elif action == "reject":
         body = {"note": "請補充"} | body
+    if action in ("confirm", "approve", "reject"):
+        body = {"content_version": _version(client, draft_id)} | body
     return client.post(f"/api/drafts/{draft_id}/{action}", json=body, headers=headers)
 
 
@@ -218,7 +226,7 @@ def test_reject_note_and_audit_order(client: TestClient) -> None:
     _act(client, draft_id, "reject", MANAGER, note="請補時間")
     _act(client, draft_id, "edit")
     _act(client, draft_id, "submit")
-    approved = client.post(f"/api/drafts/{draft_id}/approve", headers=MANAGER).json()
+    approved = _act(client, draft_id, "approve", MANAGER).json()
     assert approved["status"] == "approved"
     log = client.get(f"/api/drafts/{draft_id}").json()["audit_log"]
     assert [(e["action"], e["actor_role"]) for e in log] == [
@@ -293,3 +301,86 @@ def test_missing_and_out_of_range_id(client: TestClient, action: str) -> None:
     assert _act(client, 2**63, action, MANAGER).status_code == 422
     assert client.get("/api/drafts/999999").status_code == 404
     assert client.get(f"/api/drafts/{2**63}").status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("action", "draft_type"),
+    [
+        ("approve", "parent_notice"),
+        ("reject", "parent_notice"),
+        ("confirm", "weekly_summary"),
+    ],
+)
+@pytest.mark.parametrize("changed", [{"title": "新標題"}, {"content": "新內文"}])
+def test_stale_version_is_refused(
+    client: TestClient,
+    api_conn: sqlite3.Connection,
+    action: str,
+    draft_type: str,
+    changed: dict[str, str],
+) -> None:
+    """標題或內文改過後，舊版本不能放行或退回，資料不變。"""
+    created = _create(client, draft_type)
+    draft_id, old = created["id"], created["content_version"]
+    edit = {"title": created["title"], "content": created["content"]} | changed
+    edited = client.put(f"/api/drafts/{draft_id}", json=edit).json()
+    assert edited["content_version"] != old
+    if action != "confirm":
+        _act(client, draft_id, "submit")
+    before = _snapshot(api_conn)
+
+    response = _act(client, draft_id, action, MANAGER, content_version=old)
+
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "DRAFT_CHANGED"
+    assert _snapshot(api_conn) == before
+    current = _act(client, draft_id, action, MANAGER)
+    assert current.status_code == 200, current.text
+
+
+@pytest.mark.parametrize(
+    ("action", "draft_type"),
+    [
+        ("approve", "parent_notice"),
+        ("reject", "parent_notice"),
+        ("confirm", "weekly_summary"),
+    ],
+)
+@pytest.mark.parametrize("body", [None, {}, {"note": "請補充"}])
+def test_release_requires_version(
+    client: TestClient,
+    api_conn: sqlite3.Connection,
+    action: str,
+    draft_type: str,
+    body: dict[str, str] | None,
+) -> None:
+    """沒有本體或缺少版本回 422，資料不變。"""
+    draft_id = _create(client, draft_type)["id"]
+    if action != "confirm":
+        _act(client, draft_id, "submit")
+    before = _snapshot(api_conn)
+
+    url = f"/api/drafts/{draft_id}/{action}"
+    response = client.post(url, json=body, headers=MANAGER)
+
+    assert response.status_code == 422
+    assert response.json()["error_code"] == "VALIDATION_ERROR"
+    assert _snapshot(api_conn) == before
+
+
+def test_version_is_checked_before_reject_note(client: TestClient) -> None:
+    """版本過期且備註空白時，先回報版本不符。"""
+    draft_id = _create(client)["id"]
+    _act(client, draft_id, "submit")
+    response = _act(
+        client, draft_id, "reject", MANAGER, note="", content_version="stale"
+    )
+    assert response.json()["error_code"] == "DRAFT_CHANGED"
+
+
+def test_version_separates_title_from_content(client: TestClient) -> None:
+    """標題與內文串接結果相同時，版本仍不同。"""
+    draft_id = _create(client)["id"]
+    first = _act(client, draft_id, "edit", title="甲乙", content="丙").json()
+    second = _act(client, draft_id, "edit", title="甲", content="乙丙").json()
+    assert first["content_version"] != second["content_version"]

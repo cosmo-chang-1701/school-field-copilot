@@ -13,6 +13,7 @@ from app.models import (
     DraftUpdate,
     ExportRequest,
     ExportResult,
+    ReleaseRequest,
     ReviewRequest,
     Role,
 )
@@ -61,18 +62,27 @@ def submit(draft_id: DraftId, conn: Conn, role: AnyRole) -> DraftDetail:
 
 
 @router.post("/{draft_id}/confirm")
-def confirm(draft_id: DraftId, conn: Conn, role: AnyRole) -> DraftDetail:
+def confirm(
+    draft_id: DraftId, body: ReleaseRequest, conn: Conn, role: AnyRole
+) -> DraftDetail:
     """低風險草稿自評確認。"""
-    return draft.confirm_draft(conn, draft_id, role=role)
+    return draft.confirm_draft(
+        conn, draft_id, role=role, content_version=body.content_version
+    )
 
 
 @router.post("/{draft_id}/approve")
 def approve(
-    draft_id: DraftId, conn: Conn, role: Manager, body: ReviewRequest | None = None
+    draft_id: DraftId, body: ReviewRequest, conn: Conn, role: Manager
 ) -> DraftDetail:
     """主管核准。"""
-    note = body.note if body else ""
-    return draft.approve_draft(conn, draft_id, role=role, note=note)
+    return draft.approve_draft(
+        conn,
+        draft_id,
+        role=role,
+        content_version=body.content_version,
+        note=body.note,
+    )
 
 
 @router.post("/{draft_id}/reject")
@@ -80,7 +90,13 @@ def reject(
     draft_id: DraftId, body: ReviewRequest, conn: Conn, role: Manager
 ) -> DraftDetail:
     """主管退回。"""
-    return draft.reject_draft(conn, draft_id, role=role, note=body.note)
+    return draft.reject_draft(
+        conn,
+        draft_id,
+        role=role,
+        content_version=body.content_version,
+        note=body.note,
+    )
 
 
 @router.post("/{draft_id}/export")

@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from app import config, db
-from app.models import DraftCreate, DraftDetail
+from app.models import Citation, DraftCreate, DraftDetail
 from app.seed import seed
 from app.services import draft, llm, qa
 from app.services.reranker import RerankingRetriever
@@ -321,3 +321,26 @@ def test_create_draft_can_submit_in_one_transaction(draft_type: str) -> None:
         ("create", "mcp_agent"),
         ("submit", "mcp_agent"),
     ]
+
+
+def test_multiline_quotes_stay_inside_their_list_item() -> None:
+    """引文續行縮排、空行不加空白；LINE 純文字保留層次。"""
+    citation = Citation(
+        id="c1",
+        chunk_id=1,
+        document_id=1,
+        document_title="守則",
+        section_path="規則",
+        quote="下列行為一律禁止：\n- 擅自離校。\n\n- 帶訪客進教室。",
+    )
+
+    body = draft._append_references("內文", [citation])
+
+    assert body == (
+        "內文\n\n## 參考依據\n\n"
+        "- 「下列行為一律禁止：\n  - 擅自離校。\n\n  - 帶訪客進教室。」（出處：規則）"
+    )
+    assert draft.to_line_text(body) == (
+        "內文\n\n參考依據\n\n"
+        "・「下列行為一律禁止：\n  ・擅自離校。\n\n  ・帶訪客進教室。」（出處：規則）"
+    )

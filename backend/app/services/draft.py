@@ -5,6 +5,7 @@
 實作里程碑：M2
 """
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -257,12 +258,19 @@ def _find_references(
     return list(references.values())
 
 
+def _indent_continuation(quote: str) -> str:
+    """引文第二行起縮排，使其留在同一清單項目內；空行不加空白。"""
+    first, *rest = quote.split("\n")
+    return "\n".join([first, *(f"  {line}" if line.strip() else line for line in rest)])
+
+
 def _append_references(body: str, references: Sequence[Citation]) -> str:
     """附加參考依據；引文維持逐字原文，不做術語替換。"""
     if not references:
         return body
     lines = "\n".join(
-        f"- 「{item.quote}」（出處：{item.section_path}）" for item in references
+        f"- 「{_indent_continuation(item.quote)}」（出處：{item.section_path}）"
+        for item in references
     )
     return f"{body}\n\n## 參考依據\n\n{lines}"
 
@@ -340,6 +348,11 @@ def list_drafts(
     return [DraftSummary(**dict(row)) for row in rows]
 
 
+def _content_version(title: str, content: str) -> str:
+    """標題與內文的 SHA-256；以 JSON 陣列編碼，兩者的分界不會混淆。"""
+    return hashlib.sha256(db.dumps([title, content]).encode()).hexdigest()
+
+
 def get_draft(conn: sqlite3.Connection, draft_id: int) -> DraftDetail:
     """讀取草稿完整內容，含引用文件與稽核紀錄。"""
     row = dict(_fetch(conn, draft_id))
@@ -360,6 +373,7 @@ def get_draft(conn: sqlite3.Connection, draft_id: int) -> DraftDetail:
         glossary_replacements=json.loads(row.pop("glossary_replacements_json")),
         source_documents=sources,
         audit_log=[AuditEntry(**dict(entry)) for entry in audit],
+        content_version=_content_version(row["title"], row["content"]),
         **row,
     )
 
@@ -394,6 +408,12 @@ def _require_status(row: sqlite3.Row, *allowed: DraftStatus) -> None:
         raise ConflictError("INVALID_TRANSITION", "目前的草稿狀態不允許此操作。")
 
 
+def _require_version(row: sqlite3.Row, content_version: str) -> None:
+    """呼叫端看過的版本與目前內容不同時拋出 DRAFT_CHANGED。"""
+    if content_version != _content_version(row["title"], row["content"]):
+        raise ConflictError("DRAFT_CHANGED", "草稿內容已變更，請重新檢視後再操作。")
+
+
 def update_draft(
     conn: sqlite3.Connection, draft_id: int, data: DraftUpdate, *, role: str
 ) -> DraftDetail:
@@ -419,7 +439,9 @@ def submit_draft(conn: sqlite3.Connection, draft_id: int, *, role: str) -> Draft
         return get_draft(conn, draft_id)
 
 
-def confirm_draft(conn: sqlite3.Connection, draft_id: int, *, role: str) -> DraftDetail:
+def confirm_draft(
+    conn: sqlite3.Connection, draft_id: int, *, role: str, content_version: str
+) -> DraftDetail:
     """低風險草稿自評確認；高風險草稿一律須主管核准。"""
     with db.transaction(conn):
         row = _fetch(conn, draft_id)
@@ -428,28 +450,43 @@ def confirm_draft(conn: sqlite3.Connection, draft_id: int, *, role: str) -> Draf
                 "DRAFT_REQUIRES_APPROVAL", "高風險草稿須送主管核准，不可自評確認。"
             )
         _require_status(row, "draft")
+        _require_version(row, content_version)
         _set_status(conn, draft_id, "self_confirmed")
         _audit(conn, draft_id, "self_confirm", role)
         return get_draft(conn, draft_id)
 
 
 def approve_draft(
-    conn: sqlite3.Connection, draft_id: int, *, role: str, note: str = ""
+    conn: sqlite3.Connection,
+    draft_id: int,
+    *,
+    role: str,
+    content_version: str,
+    note: str = "",
 ) -> DraftDetail:
     """核准待審草稿；角色權限由呼叫端檢查。"""
     with db.transaction(conn):
-        _require_status(_fetch(conn, draft_id), "pending_review")
+        row = _fetch(conn, draft_id)
+        _require_status(row, "pending_review")
+        _require_version(row, content_version)
         _set_status(conn, draft_id, "approved")
         _audit(conn, draft_id, "approve", role, note)
         return get_draft(conn, draft_id)
 
 
 def reject_draft(
-    conn: sqlite3.Connection, draft_id: int, *, role: str, note: str
+    conn: sqlite3.Connection,
+    draft_id: int,
+    *,
+    role: str,
+    content_version: str,
+    note: str,
 ) -> DraftDetail:
     """退回待審草稿，備註必填；角色權限由呼叫端檢查。"""
     with db.transaction(conn):
-        _require_status(_fetch(conn, draft_id), "pending_review")
+        row = _fetch(conn, draft_id)
+        _require_status(row, "pending_review")
+        _require_version(row, content_version)
         if not note.strip():
             raise InvalidInputError("REJECT_NOTE_REQUIRED", "退回草稿必須填寫備註。")
         _set_status(conn, draft_id, "rejected")
