@@ -19,7 +19,7 @@ from app.services.qa import (
     verify_citation,
     verify_sentence,
 )
-from app.services.retriever import NgramBM25Retriever, SearchHit
+from app.services.retriever import Chunk, NgramBM25Retriever, SearchHit
 
 SOURCE = "校外教學應於活動日前 21 天提出申請。"
 
@@ -344,7 +344,9 @@ def test_seed_answers_match_models(conn: sqlite3.Connection) -> None:
 
 
 QUESTION = "事假要提前幾天申請？"
-FAKE = "全校師生可免費搭乘太空船"
+S1 = "事假應至少提前三個工作日申請。"
+S2 = "未獲核定前不得擅自離校。"
+S3 = "**代課安排**由教學組確認。"
 
 
 def _enable_llm(monkeypatch: pytest.MonkeyPatch, reply: str | Exception) -> list:
@@ -363,51 +365,139 @@ def _enable_llm(monkeypatch: pytest.MonkeyPatch, reply: str | Exception) -> list
     return calls
 
 
-def _reply(*sentences: tuple[str, int, str]) -> str:
+def _reply(*picks: tuple[int, str], **extra: object) -> str:
     """組出模型回覆的 JSON。"""
-    return json.dumps(
-        {
-            "sentences": [
-                {"text": text, "citations": [{"chunk_id": cid, "quote": quote}]}
-                for text, cid, quote in sentences
-            ]
-        },
-        ensure_ascii=False,
+    citations = [{"chunk_id": cid, "quote": quote} for cid, quote in picks]
+    return json.dumps({"citations": citations, **extra}, ensure_ascii=False)
+
+
+def _rules(content: str = f"{S1}{S2}\n- {S3}") -> FixedRetriever:
+    """回傳單一固定分塊（id 7）的檢索器。"""
+    chunk = Chunk(
+        chunk_id=7,
+        document_id=1,
+        document_title="規則",
+        section_path="規則 > 請假",
+        chunk_index=0,
+        content=content,
     )
+    return FixedRetriever([SearchHit(chunk, 0.9)])
 
 
-def test_llm_answer_keeps_only_verified_sentences(
+def _picked(
+    conn: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    reply: str,
+    retriever: FixedRetriever | None = None,
+) -> list[str]:
+    """以假回覆作答，確認句子與引文一一對應後回傳引文原句。"""
+    _enable_llm(monkeypatch, reply)
+    result = build_answer(conn, QUESTION, retriever=retriever or _rules())
+    quotes = [c.quote for c in result.citations]
+    ids = [f"c{n}" for n in range(1, len(quotes) + 1)]
+    assert [c.id for c in result.citations] == ids
+    assert [s.citation_ids for s in result.sentences] == [[cid] for cid in ids]
+    assert [s.text for s in result.sentences] == [q.replace("**", "") for q in quotes]
+    assert result.refused is not bool(quotes)
+    return quotes
+
+
+def test_llm_answer_is_built_from_picked_originals(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """無效句子與未提供分塊的引文被剔除；引文中繼資料取自分塊。"""
-    retriever = _fixed(conn, 0.9)
-    chunk = retriever.hits[0].chunk
-    quote = chunk.content[-20:]
-    reply = _reply(
-        (FAKE, chunk.chunk_id, FAKE),
-        (quote, chunk.chunk_id + 1, quote),
-        (quote, chunk.chunk_id, quote),
-    )
-    calls = _enable_llm(monkeypatch, f"```json\n{reply}\n```")
-    result = build_answer(conn, QUESTION, retriever=retriever)
+    """引文中繼資料取自分塊；段落送給模型。"""
+    calls = _enable_llm(monkeypatch, f"```json\n{_reply((7, S3))}\n```")
+
+    result = build_answer(conn, QUESTION, retriever=_rules())
 
     assert not result.refused and result.confidence == "high"
-    assert [s.text for s in result.sentences] == [quote]
+    assert [s.text for s in result.sentences] == ["代課安排由教學組確認。"]
     (citation,) = result.citations
-    assert result.sentences[0].citation_ids == [citation.id] == ["c2"]
-    assert citation.document_title == chunk.document_title
-    assert citation.section_path == chunk.section_path
-    assert chunk.content in json.loads(calls[0][1]["content"])["段落"][0]["content"]
+    assert (citation.quote, citation.chunk_id) == (S3, 7)
+    assert (citation.document_title, citation.section_path) == ("規則", "規則 > 請假")
+    assert S2 in json.loads(calls[0][1]["content"])["段落"][0]["content"]
 
 
-@pytest.mark.parametrize("reply", ['{"sentences": []}', _reply((FAKE, -1, FAKE))])
+@pytest.mark.parametrize(
+    ("picks", "expected"),
+    [
+        ([(7, "得擅自離校。")], [S2]),
+        ([(7, "應至少提前三個")], [S1]),
+        ([(7, S3), (7, S1)], [S3, S1]),
+        ([(7, S1), (7, "提前三個工作日申請")], [S1]),
+        ([(7, S1 + S2)], [S1, S2]),
+        ([(7, f"{S2}\n- {S3}")], [S2, S3]),
+        ([(99, S1), (7, S2)], [S2]),
+    ],
+    ids=["截斷否定", "截斷", "挑選順序", "去重", "跨完整句", "跨行", "未知分塊"],
+)
+def test_llm_picks_become_full_sentences(
+    conn: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    picks: list[tuple[int, str]],
+    expected: list[str],
+) -> None:
+    """模型挑的片段一律擴成完整原句。"""
+    assert _picked(conn, monkeypatch, _reply(*picks)) == expected
+
+
+def test_llm_written_text_never_appears(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """改寫數字或否定的引文被丟棄，多餘欄位中的文字被忽略。"""
+    reply = _reply(
+        (7, "事假應至少提前一個工作日申請。"),
+        (7, "未獲核定前可以擅自離校。"),
+        (7, S1),
+        answer="事假免申請。",
+        sentences=[{"text": "事假免申請。", "citations": []}],
+    )
+
+    assert _picked(conn, monkeypatch, reply) == [S1]
+
+
+def test_llm_picks_are_capped(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """超過句數上限時保留模型排在前面的句子。"""
+    monkeypatch.setattr(config, "ANSWER_MAX_SENTENCES", 2)
+
+    reply = _reply((7, S3), (7, S2), (7, S1))
+
+    assert _picked(conn, monkeypatch, reply) == [S3, S2]
+
+
+def test_llm_repeated_sentence_is_kept_once(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """只差標點的重複原句只留第一句。"""
+    first, second = "請假應事先提出申請。", "請假，應事先提出申請！"
+    retriever = _rules(f"{first}{second}")
+
+    reply = _reply((7, first), (7, second))
+
+    assert _picked(conn, monkeypatch, reply, retriever) == [first]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _reply(),
+        _reply((-1, S1)),
+        _reply((7, "事假免提前三個工作日申請")),
+        _reply((7, "假應")),
+        _reply((7, "工作日申請。未獲核定前")),
+    ],
+    ids=["空陣列", "未知分塊", "非原文", "過短", "跨兩句各一部分"],
+)
 def test_llm_answer_without_valid_sentence_is_refused(
     conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, reply: str
 ) -> None:
-    """空陣列或引用未提供的分塊時拒答。"""
+    """沒有選中任何原句時拒答，不退回抽取式。"""
     _enable_llm(monkeypatch, reply)
-    result = build_answer(conn, QUESTION)
-    assert result.refused and result.confidence == "low" and not result.citations
+    result = build_answer(conn, QUESTION, retriever=_rules())
+    assert result.refused and result.confidence == "low"
+    assert not result.sentences and not result.citations
 
 
 @pytest.mark.parametrize(
@@ -416,8 +506,11 @@ def test_llm_answer_without_valid_sentence_is_refused(
         llm.LLMError("逾時"),
         "不是 JSON",
         "[]",
-        '{"sentences": "x"}',
-        '{"sentences": [{"text": "a", "citations": [{"chunk_id": "1", "quote": "a"}]}]}',
+        "{}",
+        '{"sentences": []}',
+        '{"citations": "x"}',
+        '{"citations": [{"chunk_id": "1", "quote": "a"}]}',
+        '{"citations": [{"chunk_id": 1}]}',
     ],
 )
 def test_llm_failure_falls_back_to_extraction(
@@ -430,7 +523,7 @@ def test_llm_failure_falls_back_to_extraction(
     expected = build_answer(conn, QUESTION)
     _enable_llm(monkeypatch, reply)
     assert build_answer(conn, QUESTION) == expected
-    assert "問答組句失敗" in caplog.text
+    assert "問答挑句失敗" in caplog.text
     assert QUESTION not in caplog.text and "不是 JSON" not in caplog.text
 
 
@@ -439,7 +532,7 @@ def test_llm_not_called_below_threshold_or_when_opted_out(
 ) -> None:
     """低於門檻直接拒答；use_llm=False 走抽取式。"""
     expected = build_answer(conn, QUESTION)
-    calls = _enable_llm(monkeypatch, '{"sentences": []}')
+    calls = _enable_llm(monkeypatch, _reply())
     assert build_answer(conn, QUESTION, retriever=_fixed(conn, 0.01)).refused
     assert build_answer(conn, QUESTION, use_llm=False) == expected
     assert not calls
