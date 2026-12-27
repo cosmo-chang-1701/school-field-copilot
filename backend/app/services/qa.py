@@ -32,10 +32,24 @@ REFUSAL_MESSAGE = (
     "這個問題已列入未解問題，待行政人員處理。"
 )
 
-_SENTENCE_RE = re.compile(r"[^。！？\n]*(?:[。！？][」』”）】]*|\n|$)")
+# 換行不是切分點；接行與引導句由 _blocks 處理。
+_SENTENCE_RE = re.compile(r"""[^。！？]*(?:[。！？][」』”）】)"]*|$)""")
+_SENTENCE_END_RE = re.compile(r"""[。！？][」』”）】)"]*$""")
+# 標題、表格列與引用不與前後行接合。
+_BLOCK_PREFIXES = ("#", "|", ">")
+# 「○」後接這些字詞時是代稱（如「○月○日」「○年級」「○老師」），不是清單符號。
+_PLACEHOLDER = (
+    r"年(?:\s*[○\d]|級|度)|月(?:\s*[○\d]|份|底|初)|日(?=[前後起止（(，、。\s]|$)"
+    r"|老師|校長|主任|組長|同學|先生|小姐|女士"
+)
 # 頓號後接數字時視為並列（如「一、二年級」「1、2 年級」），不當清單符號。
 _LIST_MARKER_RE = re.compile(
-    r"^\s*(?:[-*+•・]\s+|\d{1,2}[.)]\s+|\d{1,2}）\s*|\d{1,2}、(?!\s*\d)\s*"
+    r"^\s*(?:[-*+]\s+|[•・]\s*|[①-⑳]\s*"
+    # 連用的圖形符號（如「○○老師」）是代稱，不是清單符號。
+    r"|[●◎■◆▪](?![●○◎■◆▪])\s*"
+    rf"|○(?![●○◎■◆▪]|{_PLACEHOLDER})\s*"
+    # 點號後接數字是小數（如「1.5 公尺」）。
+    r"|\d{1,2}[.．](?!\d)\s*|\d{1,2}\)\s+|\d{1,2}）\s*|\d{1,2}、(?!\s*\d)\s*"
     r"|[（(][一二三四五六七八九十\d]{1,3}[）)]\s*"
     r"|[一二三四五六七八九十]{1,3}、(?!\s*[二三四五六七八九十])\s*)"
 )
@@ -115,31 +129,163 @@ def filter_sentences(
     return kept, [citation for cid, citation in valid.items() if cid in used]
 
 
+def _overlaps(previous: str, following: str) -> bool:
+    """following 的開頭是否為 previous 結尾的重疊內容。"""
+    overlap = config.CHUNK_OVERLAP_CHARS
+    return (
+        overlap > 0
+        and len(previous) >= overlap
+        and following.startswith(previous[-overlap:])
+    )
+
+
 def _starts_with_overlap(conn: sqlite3.Connection, chunk: Chunk) -> bool:
     """分塊開頭是否為同章節前一塊結尾的重疊內容。"""
+    previous = _sibling_content(conn, chunk, -1)
+    return previous is not None and _overlaps(previous, chunk.content)
+
+
+def _is_continued(conn: sqlite3.Connection, chunk: Chunk) -> bool:
+    """同章節下一塊是否接續本塊；獨立段落沒有重疊內容，不算。"""
+    following = _sibling_content(conn, chunk, 1)
+    return following is not None and _overlaps(chunk.content, following)
+
+
+def _reaches_past_overlap(content: str, first_unit: str) -> bool:
+    """重疊切在行尾時，第一單位是否含有重疊範圍以外的內容。
+
+    這種單位不可略過，否則重疊之後的完整行在兩塊都引不到。
+    """
     overlap = config.CHUNK_OVERLAP_CHARS
-    if overlap <= 0 or len(chunk.content) < overlap:
-        return False
+    end = content.find(first_unit) + len(first_unit)
+    return content[:overlap].endswith("\n") and end > overlap
+
+
+def _sibling_content(
+    conn: sqlite3.Connection, chunk: Chunk, offset: int
+) -> str | None:
+    """同文件、同章節相鄰分塊的內文；不存在時回傳 None。"""
     row = conn.execute(
         "SELECT content FROM chunks"
         " WHERE document_id = ? AND chunk_index = ? AND section_path = ?",
-        (chunk.document_id, chunk.chunk_index - 1, chunk.section_path),
+        (chunk.document_id, chunk.chunk_index + offset, chunk.section_path),
     ).fetchone()
-    return row is not None and row["content"][-overlap:] == chunk.content[:overlap]
+    return None if row is None else row["content"]
+
+
+def _bare(line: str) -> str:
+    """去除行內標記與頭尾空白，供判斷行首與行尾。"""
+    return _INLINE_MARKUP_RE.sub("", line).strip()
+
+
+def _ends_sentence(text: str) -> bool:
+    """是否以句末標點（其後可接收尾引號或括號）結束。"""
+    return _SENTENCE_END_RE.search(_bare(text)) is not None
+
+
+def _blocks(content: str) -> list[tuple[str, bool]]:
+    """將分塊分段，回傳（原文片段, 是否為引導句清單）。
+
+    未以句末結束的行與下一行同段；引導句與其後的清單項目整體為一段。
+    """
+    spans: list[tuple[int, int, bool]] = []
+    previous = ""  # 目前段落的最後一個非空行
+    gap = False
+    offset = 0
+    for line in content.split("\n"):
+        start, end = offset, offset + len(line)
+        offset = end + 1
+        if not line.strip():
+            gap = True
+            continue
+        is_item = _LIST_MARKER_RE.match(line) is not None
+        is_block = _bare(line).startswith(_BLOCK_PREFIXES)
+        joined = lead = False
+        if spans:
+            lead = spans[-1][2]
+            if is_item and (lead or _bare(previous).endswith(("：", ":"))):
+                joined = lead = True
+            elif (
+                lead
+                and not is_block
+                and line.startswith((" ", "\t", "\u3000"))
+                # 空行後的全形縮排段落是新段落，不是已講完項目的續行。
+                and not (gap and line.startswith("\u3000") and _ends_sentence(previous))
+            ):
+                joined = True  # 清單項目的縮排續行
+            else:
+                joined = not (
+                    gap
+                    or is_item
+                    or is_block
+                    or _bare(previous).startswith(_BLOCK_PREFIXES)
+                    or _ends_sentence(previous)
+                )
+        if joined:
+            spans[-1] = (spans[-1][0], end, lead)
+        else:
+            spans.append((start, end, False))
+        previous = line
+        gap = False
+    return [(content[start:end].strip(), lead) for start, end, lead in spans]
 
 
 def _quotes(conn: sqlite3.Connection, chunk: Chunk) -> list[str]:
-    """將分塊切成可引用的逐字句子。"""
-    pieces = _SENTENCE_RE.findall(chunk.content)
-    if _starts_with_overlap(conn, chunk):
-        pieces = pieces[1:]
-    quotes: list[str] = []
-    for piece in pieces:
-        quote = _LIST_MARKER_RE.sub("", piece).strip()
-        text = normalize_text(_INLINE_MARKUP_RE.sub("", quote))
-        if len(text) >= config.CITATION_MIN_QUOTE_CHARS:
-            quotes.append(quote)
-    return quotes
+    """將分塊切成可引用的逐字片段（原文的連續子字串）。"""
+    units: list[str] = []
+    for block, lead in _blocks(chunk.content):
+        if lead:
+            units.append(block)
+            continue
+        for piece in _SENTENCE_RE.findall(block):
+            if piece.strip():
+                units.append(_LIST_MARKER_RE.sub("", piece).strip())
+    if (
+        units
+        and _starts_with_overlap(conn, chunk)
+        and not _reaches_past_overlap(chunk.content, units[0])
+    ):
+        units = units[1:]
+    # 切在行尾時全部保留；切在行中時最後單位沒講完：多行只修掉最後一行，單行丟棄。
+    if (
+        units
+        and not chunk.content.endswith("\n")
+        and not _ends_sentence(units[-1])
+        and _is_continued(conn, chunk)
+    ):
+        last = units.pop()
+        if "\n" in last:
+            units.append(last.rsplit("\n", 1)[0].rstrip())
+    return [
+        unit
+        for unit in units
+        if len(normalize_text(_INLINE_MARKUP_RE.sub("", unit)))
+        >= config.CITATION_MIN_QUOTE_CHARS
+    ]
+
+
+def _is_ascii_alnum(char: str) -> bool:
+    """是否為半形英文字母或數字。"""
+    return char.isascii() and char.isalnum()
+
+
+def _answer_text(quote: str) -> str:
+    """答案文字：去行內標記並接合換行，清單項目前的換行保留。"""
+    first, *rest = _INLINE_MARKUP_RE.sub("", quote).split("\n")
+    text = first.rstrip()
+    newlines = 0
+    for line in rest:
+        newlines += 1
+        if not line.strip():
+            continue
+        if _LIST_MARKER_RE.match(line):
+            text += "\n" * newlines + line.rstrip()
+        else:
+            body = line.strip()
+            spaced = _is_ascii_alnum(text[-1:]) or _is_ascii_alnum(body[0])
+            text += (" " if spaced else "") + body
+        newlines = 0
+    return text
 
 
 def _select_quotes(
@@ -190,9 +336,7 @@ def _compose(
         citation_id = f"c{number}"
         citations.append(_citation(citation_id, chunk, quote))
         sentences.append(
-            AnswerSentence(
-                text=_INLINE_MARKUP_RE.sub("", quote), citation_ids=[citation_id]
-            )
+            AnswerSentence(text=_answer_text(quote), citation_ids=[citation_id])
         )
     return sentences, citations
 
@@ -204,22 +348,34 @@ def _extract(
     return _compose(_select_quotes(conn, query, hits))
 
 
+def _compact(text: str) -> str:
+    """NFKC 正規化並移除所有空白。"""
+    return "".join(normalize_text(text).split())
+
+
 def _match_quotes(
     conn: sqlite3.Connection,
     picks: Sequence[_LLMCitation],
     hits: Sequence[SearchHit],
 ) -> list[tuple[Chunk, str]]:
-    """將模型挑選的引文對應回完整原句，依挑選順序去重並限制句數。"""
+    """將模型挑選的引文對應回完整原句，依挑選順序去重並限制句數。
+
+    比對忽略所有空白（模型引用時常省略換行），輸出仍為原文片段。
+    """
     chunks = {hit.chunk.chunk_id: hit.chunk for hit in hits}
     selected: dict[str, tuple[Chunk, str]] = {}
     for pick in picks:
         # 未提供給模型的分塊與非逐字的引文一律丟棄。
         chunk = chunks.get(pick.chunk_id)
-        if chunk is None or not verify_citation(pick.quote, chunk.content):
+        if chunk is None:
             continue
-        picked = normalize_text(pick.quote)
+        picked = _compact(pick.quote)
+        if len(picked) < config.CITATION_MIN_QUOTE_CHARS or picked not in _compact(
+            chunk.content
+        ):
+            continue
         for quote in _quotes(conn, chunk):
-            original = normalize_text(quote)
+            original = _compact(quote)
             if picked in original or original in picked:
                 selected.setdefault(strip_punctuation(quote), (chunk, quote))
     return list(selected.values())[: config.ANSWER_MAX_SENTENCES]
