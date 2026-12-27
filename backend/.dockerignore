@@ -1,0 +1,13 @@
+# 允許清單：先排除全部，再放行建置所需檔案。
+*
+!pyproject.toml
+!app
+!app/**
+!mcp_server
+!mcp_server/**
+# 放行目錄內仍不可進映像的檔案。
+**/.env*
+**/*.db*
+**/node_modules
+**/dist
+**/__pycache__

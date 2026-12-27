@@ -22,6 +22,7 @@ school-field-copilot/
 │   │   ├── db.py              # SQLite 連線 (WAL, FK, busy_timeout) 與 schema 初始化
 │   │   ├── seed.py            # 冪等種子資料腳本（5份校園文件、術語表、合成 events）
 │   │   ├── seed_data.py       # 種子資料內容
+│   │   ├── download_model.py  # 預先下載重排序模型
 │   │   ├── models.py          # Pydantic schemas
 │   │   ├── services/          # 核心業務邏輯（API 與 MCP 共用）
 │   │   │   ├── retriever.py   # Retriever Protocol + char n-gram + BM25 混合檢索
@@ -44,7 +45,8 @@ school-field-copilot/
 │   │   │   └── metrics.py     # 看板指標
 │   │   └── main.py            # FastAPI 入口與 /healthz
 │   ├── mcp_server/
-│   │   └── server.py          # Python stdio MCP server + 單行 JSON 遙測 log
+│   │   ├── server.py          # Python stdio MCP server + 單行 JSON 遙測 log
+│   │   └── snapshot.py        # 產生工具契約快照
 │   ├── contracts/
 │   │   └── tools.snapshot.json
 │   ├── eval/
@@ -54,6 +56,8 @@ school-field-copilot/
 │   │   ├── run_eval.py
 │   │   └── results.md         # 執行評估後產出的實測報告
 │   ├── tests/                 # pytest 測試套件
+│   ├── Dockerfile             # api 與 mcp 共用映像
+│   ├── .dockerignore
 │   └── pyproject.toml         # 後端套件與依賴設定
 ├── frontend/
 │   ├── src/
@@ -62,14 +66,19 @@ school-field-copilot/
 │   │   ├── main.tsx           # React 入口
 │   │   ├── styles.css         # 全域樣式
 │   │   └── ...
-│   ├── nginx.conf
+│   ├── Dockerfile             # Node 建置 → 非 root nginx
+│   ├── .dockerignore
+│   ├── nginx.conf             # 靜態檔、/api 反代、安全標頭
 │   ├── index.html             # 前端入口 HTML
 │   ├── package.json           # 前端依賴與指令（含 package-lock.json）
 │   ├── tsconfig.json          # TypeScript 設定
 │   └── vite.config.ts         # Vite 設定
 ├── docker-compose.yml
 ├── docker-compose.override.yml.example
+├── .env.example               # Compose 設定範例
 ├── Makefile
+├── scripts/
+│   └── check_public.py        # 公開檢核
 ├── README.md
 ├── LICENSE
 ├── .gitignore

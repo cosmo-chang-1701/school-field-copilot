@@ -1,8 +1,13 @@
 ## 9. Docker 與 CI 規格
 
 - `docker compose up --build` 一條指令啟動（免本機 Python/Node）。
-- `web` 服務對外預設 Port `8080`（可由 `.env` 的 `WEB_PORT` 覆寫），等待 `api` 的 `GET /healthz` 通過後啟動。
-- SQLite 掛載於 named volume `app-data`，重建容器資料不遺失。
-- 容器以非 root 使用者運行；`.dockerignore` 排除 `.env`、`node_modules`、`*.db`、建置產物。
-- `mcp` 服務使用 profile：`docker compose --profile tools run --rm mcp`。
-- GitHub Actions CI（`.github/workflows/ci.yml`）：執行後端 `pytest` + 前端 `tsc --noEmit && npm run build` + `docker compose build`。
+- `web` 服務對外預設綁定 `127.0.0.1:8080`，可由 `.env` 的 `WEB_BIND`、`WEB_PORT` 覆寫；等待 `api` 的 `GET /healthz` 通過後啟動。`api` 不對外開埠。
+- `web`（nginx）只接受 `Host` 為 `localhost` 或 IP 位址字面值的請求，其他回 421；`/api/` 請求本體上限與後端一致。
+- SQLite 掛載於 named volume `app-data`，重排序模型掛載於 `model-cache`，重建容器不遺失。模型不放進映像，首次使用時下載。
+- 容器以非 root 使用者運行，移除所有 capabilities 並設 `no-new-privileges`；`.dockerignore` 採允許清單，映像不含測試、評估資料、模型、資料庫與 `.env`。
+- `mcp` 服務使用 profile：`docker compose --profile tools run --rm mcp`；與 `api` 共用映像與兩個 volume，等 `api` 健康後啟動。
+- GitHub Actions CI（`.github/workflows/ci.yml`）：
+  - 後端 `pytest`、前端 `tsc --noEmit && npm run build`。
+  - 公開檢核 `scripts/check_public.py`（取得完整 git 歷史）。
+  - `docker compose build`、`up -d --wait`，並經 `web` 讀取 `/api/documents`。
+  - 不下載模型、不執行模型評估。
