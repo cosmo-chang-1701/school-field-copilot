@@ -561,3 +561,284 @@ def test_search_passages_filters_by_threshold(
     assert found and all(hit.score >= 0.125 for hit in found)
     assert empty == []
     assert caught.value.code == "EMPTY_QUERY"
+
+
+def _units(conn: sqlite3.Connection, content: str) -> list[str]:
+    """切出引文單位並確認皆為原文逐字子字串。"""
+    units = qa._quotes(conn, _rules(content).hits[0].chunk)
+    assert all(unit in content for unit in units)
+    return units
+
+
+LEAD = "下列行為一律禁止：\n- 學生上課時間擅自離開校園。\n- 未經同意攜帶訪客進入教室。"
+NEXT = "事假應至少提前三日申請。"
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("教師不得\n擅自離開校園。", ["教師不得\n擅自離開校園。"]),
+        ("教師應遵守「不得\n擅離」。\n" + NEXT, ["教師應遵守「不得\n擅離」。", NEXT]),
+        ("他說「不得擅自離校。」\n" + NEXT, ["他說「不得擅自離校。」", NEXT]),
+        (f"{NEXT}\n未獲核定前不得離校。", [NEXT, "未獲核定前不得離校。"]),
+        (f"請假相關注意事項如下\n\n{NEXT}", ["請假相關注意事項如下", NEXT]),
+        (f"請假相關注意事項如下\n- {NEXT}", ["請假相關注意事項如下", NEXT]),
+        (f"## 請假程序的說明\n{NEXT}", ["## 請假程序的說明", NEXT]),
+        (f"| 假別 | 天數上限 |\n{NEXT}", ["| 假別 | 天數上限 |", NEXT]),
+        (f"> 引用的舊版規定\n{NEXT}", ["> 引用的舊版規定", NEXT]),
+        (f"本校現行請假規定\n> {NEXT}", ["本校現行請假規定", f"> {NEXT}"]),
+        (
+            "- 未經主任同意不得\n  攜帶訪客進入教室。",
+            ["未經主任同意不得\n  攜帶訪客進入教室。"],
+        ),
+        (LEAD, [LEAD]),
+        (f"{LEAD}\n{NEXT}", [LEAD, NEXT]),
+        (f"{LEAD}\n\n{NEXT}", [LEAD, NEXT]),
+        (
+            "以下情形不予核銷:\n\n1. 收據未載明品名\n\n2. 超過申請期限",
+            ["以下情形不予核銷:\n\n1. 收據未載明品名\n\n2. 超過申請期限"],
+        ),
+        (
+            "**下列情形禁止：**\n- 擅自離校。\n  含午休時間。\n- 攜帶訪客。",
+            ["**下列情形禁止：**\n- 擅自離校。\n  含午休時間。\n- 攜帶訪客。"],
+        ),
+        (
+            "請先閱讀。下列行為禁止：\n- 擅自離開校園。",
+            ["請先閱讀。下列行為禁止：\n- 擅自離開校園。"],
+        ),
+        ("下列行為一律禁止：\n擅自離開校園。", ["下列行為一律禁止：\n擅自離開校園。"]),
+        (f"下列行為一律禁止：\n\n{NEXT}", ["下列行為一律禁止：", NEXT]),
+    ],
+    ids=[
+        "接行", "收尾引號接行", "引號結束", "句末不併", "空行不併", "清單不併",
+        "標題", "表格", "引用前行", "引用後行", "項目續行", "引導句", "清單後另起",
+        "清單後空行", "隔空行清單", "清單內縮排續行", "引導行不內切",
+        "引導句接一般行", "引導句後空行",
+    ],
+)
+def test_quote_units(
+    conn: sqlite3.Connection, content: str, expected: list[str]
+) -> None:
+    """接行、引導句與不併的情形。"""
+    assert _units(conn, content) == expected
+
+
+@pytest.mark.parametrize(
+    ("quote", "text"),
+    [
+        ("教師不得\n擅自離開校園。", "教師不得擅自離開校園。"),
+        ("請於活動前 5\n個工作日提出。", "請於活動前 5 個工作日提出。"),
+        ("請填寫 **Google**\n  Form 表單。", "請填寫 Google Form 表單。"),
+        (LEAD, LEAD),
+        ("禁止事項：\n\n- 擅自\n  離校。", "禁止事項：\n\n- 擅自離校。"),
+    ],
+    ids=["中文相接", "數字加空格", "英文與標記", "清單保留換行", "清單續行"],
+)
+def test_answer_text(
+    conn: sqlite3.Connection, quote: str, text: str
+) -> None:
+    """答案文字接合換行，引文保持原文。"""
+    result = build_answer(conn, quote, retriever=_rules(quote), use_llm=False)
+
+    assert [s.text for s in result.sentences] == [text]
+    assert [c.quote for c in result.citations] == [quote]
+
+
+def _document_units(
+    conn: sqlite3.Connection, content: str, *, is_markdown: bool = True
+) -> tuple[list[Chunk], list[list[str]]]:
+    """以實際分塊器入庫，回傳分塊與各塊的引文單位。"""
+    document_id = insert_document(
+        conn,
+        title="分塊文件",
+        category="測試",
+        published_date="2026-01-01",
+        owner_role="主任",
+        content=content,
+        is_markdown=is_markdown,
+    )
+    chunks = [
+        c
+        for c in NgramBM25Retriever.from_connection(conn)._chunks
+        if c.document_id == document_id
+    ]
+    return chunks, [qa._quotes(conn, c) for c in chunks]
+
+
+def test_independent_paragraphs_are_not_treated_as_cut(
+    conn: sqlite3.Connection,
+) -> None:
+    """純文字段落的 section_path 相同但沒有重疊，不算被切斷。"""
+    lead = "下列行為一律禁止：\n- 擅自離開校園\n- 攜帶訪客進入教室"
+    plain = "事假相關規定請洽人事單位辦理"
+
+    _, units = _document_units(
+        conn, f"{lead}\n\n{plain}\n\n{NEXT}", is_markdown=False
+    )
+
+    assert units == [[lead], [plain], [NEXT]]
+
+
+def test_cut_off_tail_is_not_quoted(conn: sqlite3.Connection) -> None:
+    """長章節被切斷的一般尾段不引用。"""
+    # 分塊器優先在句末或換行切開，重疊範圍之後沒有切點時才會切在句中。
+    content = NEXT + "但下列情形依規定不得" + "甲" * 600
+
+    chunks, units = _document_units(conn, content)
+
+    assert len(chunks) == 2 and not chunks[0].content.endswith("。")
+    assert units[0] == [NEXT]
+
+
+@pytest.mark.parametrize("width", [12, 40], ids=["換行處切開", "行中切開"])
+def test_cut_off_lead_list_is_kept(conn: sqlite3.Connection, width: int) -> None:
+    """引導句清單跨分塊時保留；只在行中切開時修掉未完成的最後一行。"""
+    lead = "以下情形不予核銷："
+    items = [f"- 第{i:02d}類" + "缺" * width for i in range(40)]
+    if width == 40:
+        # 重疊範圍之後只有一個超長行，分塊器只能在行中切開。
+        items = ["- 收據未載明品名", "- " + "長" * 600]
+
+    chunks, units = _document_units(conn, "\n".join([lead, *items]))
+
+    assert len(chunks) >= 2
+    assert chunks[0].content.endswith("\n") is (width == 12)
+    (unit,) = units[0]
+    assert unit.startswith(f"{lead}\n{items[0]}")
+    assert all(line in [lead, *items] for line in unit.split("\n"))
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        ("1.收據未載明品名。", "2.超過申請期限仍送件。"),
+        ("１．收據未載明品名。", "２．超過申請期限仍送件。"),
+        ("①收據未載明品名。", "⑳超過申請期限仍送件。"),
+        *((f"{mark}收據未載明品名。", f"{mark}超過申請期限。") for mark in "●○◎■◆▪•・"),
+        ("一、收據未載明品名。", "\u3000\u3000超過申請期限亦同。"),
+    ],
+)
+def test_list_marker_variants(
+    conn: sqlite3.Connection, items: tuple[str, str]
+) -> None:
+    """無空格、全形與圖形清單符號，以及全形空格續行，都留在引導句單位內。"""
+    content = "\n".join(["以下情形不予核銷：", *items])
+
+    assert _units(conn, content) == [content]
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["教室長度至少需要\n1.5 公尺以上。", "承辦人員應通知\n○○老師到場處理。"],
+    ids=["小數", "代稱"],
+)
+def test_lookalike_markers_are_joined(
+    conn: sqlite3.Connection, content: str
+) -> None:
+    """小數與連用的圖形代稱不是清單符號。"""
+    assert _units(conn, content) == [content]
+
+
+@pytest.mark.parametrize("closer", [")", '"'])
+def test_halfwidth_closers_end_sentence(
+    conn: sqlite3.Connection, closer: str
+) -> None:
+    """半形收尾字元跟著句末標點。"""
+    first = f"（例假日不予計入。{closer}"
+
+    assert _units(conn, f"{first}\n{NEXT}") == [first, NEXT]
+
+
+def test_first_joined_unit_of_overlap_is_skipped(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """重疊開頭在併行之後略過整個第一單位。"""
+    monkeypatch.setattr(qa, "_starts_with_overlap", lambda *_: True)
+
+    assert _units(conn, f"半句殘段\n接續的內容。{NEXT}") == [NEXT]
+
+
+@pytest.mark.parametrize(
+    "pick",
+    ["教師不得擅自離開校園。", "擅自離開校園。", "教師不得\n擅自", "不得 擅自離開"],
+)
+def test_llm_pick_ignores_whitespace(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, pick: str
+) -> None:
+    """模型省略或多加空白仍能對應回原文單位。"""
+    original = "教師不得\n擅自離開校園。"
+    _enable_llm(monkeypatch, _reply((7, pick)))
+
+    result = build_answer(conn, QUESTION, retriever=_rules(original))
+
+    assert [c.quote for c in result.citations] == [original]
+    assert [s.text for s in result.sentences] == ["教師不得擅自離開校園。"]
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("教師不得於\n○月○日前擅自變更成績。", None),
+        ("座位表已公告。○月○日前不得更換座位。", ["座位表已公告。", "○月○日前不得更換座位。"]),
+        ("○年○月○日前不得更換座位。", None),
+        ("○日前不得更換座位。", None),
+        ("○年級學生不得自行離校。", None),
+        ("○老師負責午休巡堂工作。", None),
+        ("○校長主持本次校務會議。", None),
+        ("○擅自離開校園。", ["擅自離開校園。"]),
+        ("下列行為一律禁止：\n○擅自離開校園。\n○攜帶訪客進入教室。", None),
+    ],
+)
+def test_circle_placeholder_is_not_a_marker(
+    conn: sqlite3.Connection, content: str, expected: list[str] | None
+) -> None:
+    """代稱用的「○」不剝除也不斷行；一般的「○」項目仍是清單。"""
+    assert _units(conn, content) == (expected or [content])
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [f"第{i}項業務承辦窗口為教學組分機待公告" for i in range(1, 31)],
+        [
+            f"| 第{i}類 | 未經主任同意不得辦理相關核銷作業與後續補件流程，"
+            "亦不得事後追認或以其他名義重複申請經費 |"
+            for i in range(1, 13)
+        ],
+    ],
+    ids=["欄位行", "表格列"],
+)
+def test_line_end_cut_keeps_every_line(
+    conn: sqlite3.Connection, rows: list[str]
+) -> None:
+    """分塊切在行尾時，每一行至少出現在某一塊的引文中。"""
+    chunks, units = _document_units(conn, "\n".join(rows))
+
+    assert len(chunks) >= 2 and chunks[0].content.endswith("\n")
+    quoted = "\n".join(unit for group in units for unit in group)
+    assert all(row in quoted for row in rows)
+
+
+def test_mid_line_cut_trims_only_last_line_of_joined_unit(
+    conn: sqlite3.Connection,
+) -> None:
+    """切在行中時，多行單位只修掉最後一行。"""
+    head = "承辦窗口為教學組\n聯絡分機另行公告"
+
+    chunks, units = _document_units(conn, head + "\n" + "長" * 600)
+
+    assert not chunks[0].content.endswith("\n")
+    assert units[0] == [head]
+
+
+@pytest.mark.parametrize("indent", ["\u3000\u3000", "  "], ids=["全形", "半形"])
+def test_indented_paragraph_after_finished_list(
+    conn: sqlite3.Connection, indent: str
+) -> None:
+    """空行後的全形縮排段落另起單位；半形縮排仍是清單續行。"""
+    lead = "下列行為一律禁止：\n- 擅自離開校園。"
+    content = f"{lead}\n\n{indent}{NEXT}"
+
+    expected = [lead, NEXT] if indent.startswith("\u3000") else [content]
+
+    assert _units(conn, content) == expected
