@@ -248,6 +248,27 @@ def _generate(
     return sentences, list(citations.values())
 
 
+def _require_query(query: str) -> None:
+    """空白或只含標點符號時拋出 InvalidInputError。"""
+    if not strip_punctuation(query):
+        raise InvalidInputError("EMPTY_QUERY", "查詢不可為空白或只含標點符號。")
+
+
+def search_passages(
+    conn: sqlite3.Connection,
+    query: str,
+    *,
+    top_k: int = 3,
+    retriever: Retriever | None = None,
+) -> list[SearchHit]:
+    """回傳達到檢索門檻的段落，只讀不寫。"""
+    _require_query(query)
+    if retriever is None:
+        retriever = RerankingRetriever.from_connection(conn)
+    hits = retriever.search(query, top_k=top_k)
+    return [hit for hit in hits if hit.score >= config.RETRIEVAL_MIN_SCORE]
+
+
 def build_answer(
     conn: sqlite3.Connection,
     query: str,
@@ -259,8 +280,7 @@ def build_answer(
 
     預設為抽取式組裝；LLM 開啟且 use_llm 時改由 LLM 組句，失敗則退回抽取式。
     """
-    if not strip_punctuation(query):
-        raise InvalidInputError("EMPTY_QUERY", "查詢不可為空白或只含標點符號。")
+    _require_query(query)
     if retriever is None:
         retriever = RerankingRetriever.from_connection(conn)
 

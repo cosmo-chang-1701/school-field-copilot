@@ -8,7 +8,6 @@ on:
 permissions:
   contents: read
 
-# docker compose build 於 M4 加入。
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -34,3 +33,25 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm run build
+
+  public-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 檢核會掃描完整 git 歷史。
+          fetch-depth: 0
+      - run: python3 scripts/check_public.py
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # 建置與啟動都不下載模型。
+      - run: docker compose build
+      - run: docker compose up -d --wait --wait-timeout 180
+      - run: curl --fail --silent --show-error --max-time 30 http://127.0.0.1:8080/api/documents
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v

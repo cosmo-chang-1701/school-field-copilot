@@ -3,6 +3,8 @@
 import pytest
 
 from app import config, db
+from app.services import kb
+from app.services.errors import NotFoundError
 from app.services.kb import chunk_document, insert_document
 
 
@@ -129,3 +131,28 @@ def test_insert_document_writes_chunks_without_commit() -> None:
     conn.rollback()
     assert conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0] == 0
     conn.close()
+
+
+def test_get_chunk_returns_content_and_document_info() -> None:
+    """以 chunk_id 取原文與文件資訊；不存在時拋 CHUNK_NOT_FOUND。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        document_id = kb.insert_document(
+            conn,
+            title="測試文件",
+            category="測試",
+            published_date="2000-01-01",
+            owner_role="教學組",
+            content="# 章節\n\n這是原文。",
+        )
+        chunk_id = conn.execute("SELECT id FROM chunks").fetchone()[0]
+        chunk = kb.get_chunk(conn, chunk_id)
+        with pytest.raises(NotFoundError) as caught:
+            kb.get_chunk(conn, chunk_id + 1)
+    finally:
+        conn.close()
+
+    assert (chunk.document_id, chunk.content) == (document_id, "這是原文。")
+    assert (chunk.status, chunk.needs_update) == ("active", True)
+    assert caught.value.code == "CHUNK_NOT_FOUND"

@@ -52,6 +52,11 @@ def _load_model(name: str, cache_dir: Path):
             ) from exc
 
 
+def preload() -> None:
+    """預先下載並載入重排序模型；失敗時拋出 UnavailableError。"""
+    _load_model(config.RERANK_MODEL, config.MODEL_CACHE_DIR)
+
+
 def _model_scorer(query: str, documents: Sequence[str]) -> list[float]:
     """預設評分器：本機重排序模型。"""
     model = _load_model(config.RERANK_MODEL, config.MODEL_CACHE_DIR)

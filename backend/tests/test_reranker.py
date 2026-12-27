@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app import config, db
+from app import config, db, download_model
 from app.seed import seed
 from app.services import reranker
 from app.services.errors import UnavailableError
@@ -234,3 +234,22 @@ def test_inference_error_is_not_wrapped(
     for _ in range(2):
         with pytest.raises(RuntimeError):
             reranker._model_scorer("問", ["文"])
+
+
+@pytest.mark.parametrize(("failing", "expected"), [(False, 0), (True, 1)])
+def test_download_model_exit_code(
+    monkeypatch: pytest.MonkeyPatch,
+    empty_model_cache: None,
+    failing: bool,
+    expected: int,
+) -> None:
+    """預先下載指令成功回 0、載入失敗回 1。"""
+
+    class Model:
+        def __init__(self, model_name: str, cache_dir: str) -> None:
+            if failing:
+                raise OSError("下載失敗")
+
+    _fake_encoder(monkeypatch, Model)
+
+    assert download_model.main() == expected
