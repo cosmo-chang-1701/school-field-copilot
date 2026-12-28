@@ -43,8 +43,11 @@
 
 放行與退回（confirm、approve、reject）的共同規則：
 - 請求本體與其中的 `content_version` 必填，缺少時回 422 `VALIDATION_ERROR`。值取自呼叫端看過的 `DraftDetail.content_version`。
+- MCP 代理建立的草稿呼叫 confirm 一律回 409 `DRAFT_REQUIRES_APPROVAL`（與高風險草稿同一判斷層，先於狀態與版本）。
 - 版本與目前的標題、內文不符時回 409 `DRAFT_CHANGED`，狀態與稽核不變。
 - 判斷順序：`DRAFT_NOT_FOUND` → 風險與狀態（`DRAFT_REQUIRES_APPROVAL`、`INVALID_TRANSITION`）→ `DRAFT_CHANGED` → `REJECT_NOTE_REQUIRED`。
+
+匯出（export）：MCP 代理建立的草稿沒有主管核准的稽核紀錄時（含舊資料的 `self_confirmed` 與 `exported`），回 409 `DRAFT_NOT_APPROVED`。
 
 上傳與貼上的共同限制：
 - `category`、`owner_role`、`doc_version` 各限 100 字，超過回 422 `VALIDATION_ERROR`。

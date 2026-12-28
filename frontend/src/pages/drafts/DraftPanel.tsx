@@ -5,12 +5,12 @@ import { CharCount, ErrorNotice, Loading, PlainText } from "../../components/ui"
 import { charCount, formatDateTime } from "../../format";
 import { useAction, useLoad } from "../../hooks";
 import {
+  ACTOR_LABELS,
   DRAFT_TYPE_LABELS,
-  ROLE_LABELS,
   SAVED_MINUTES_OPTIONS,
 } from "../../labels";
 import { DraftStatusBadge, RiskBadge } from "./badges";
-import { draftActions } from "./rules";
+import { draftActions, isAgentDraft } from "./rules";
 
 const TITLE_MAX = 120;
 const CONTENT_MAX = 20000;
@@ -41,7 +41,7 @@ type Props = {
 };
 
 function roleLabel(role: string): string {
-  return ROLE_LABELS[role as Role] ?? role;
+  return ACTOR_LABELS[role] ?? role;
 }
 
 function download(filename: string, content: string) {
@@ -298,6 +298,9 @@ export function DraftPanel({
               <button
                 type="button"
                 disabled={!actions.confirm || busy}
+                aria-describedby={
+                  isAgentDraft(draft) ? "draft-agent" : undefined
+                }
                 onClick={() =>
                   review(
                     () =>
@@ -313,10 +316,17 @@ export function DraftPanel({
             )}
           </div>
           {dirty && <p>請先儲存修改</p>}
-          {draft.risk_level === "low" && draft.status === "rejected" && (
-            <p className="hint">
-              被退回的草稿須先儲存修改才能自評確認，或直接重新送審。
+          {isAgentDraft(draft) ? (
+            <p id="draft-agent" className="hint">
+              MCP 代理建立的草稿不可自評確認，須送審並由主管核准。
             </p>
+          ) : (
+            draft.risk_level === "low" &&
+            draft.status === "rejected" && (
+              <p className="hint">
+                被退回的草稿須先儲存修改才能自評確認，或直接重新送審。
+              </p>
+            )
           )}
         </div>
       ) : (
@@ -424,7 +434,9 @@ export function DraftPanel({
       </div>
       {!actions.export && (
         <p className="hint">
-          尚未放行，不可匯出：高風險草稿須主管核准；低風險草稿須自評確認或核准。
+          {isAgentDraft(draft)
+            ? "尚未放行，不可匯出：MCP 代理建立的草稿須主管核准。"
+            : "尚未放行，不可匯出：高風險草稿須主管核准；低風險草稿須自評確認或核准。"}
         </p>
       )}
 

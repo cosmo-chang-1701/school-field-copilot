@@ -14,8 +14,10 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from app import config, db
+from app.models import DraftUpdate, ExportRequest
 from app.seed import seed
-from app.services import qa
+from app.services import draft, qa
+from app.services.errors import ConflictError
 from app.services.retriever import NgramBM25Retriever
 from mcp_server.server import server
 
@@ -106,6 +108,49 @@ def test_create_draft_is_pending_review(
         ("create", "mcp_agent"),
         ("submit", "mcp_agent"),
     ]
+
+
+def test_created_draft_needs_manager_approval(conn: sqlite3.Connection) -> None:
+    """MCP 建立、退回、修改後仍不可自評；送審核准後才可匯出。"""
+    result = _call(
+        "create_draft",
+        {
+            "data": {
+                "draft_type": "activity_record",
+                "title": "放行測試",
+                "points": ["要點"],
+            }
+        },
+    )
+    assert not result.is_error, result
+    draft_id = result.structured_content["id"]
+    pending = draft.get_draft(conn, draft_id)
+    draft.reject_draft(
+        conn,
+        draft_id,
+        role="manager",
+        content_version=pending.content_version,
+        note="請補充",
+    )
+    edited = draft.update_draft(
+        conn, draft_id, DraftUpdate(title="放行測試", content="補充"), role="teacher"
+    )
+
+    with pytest.raises(ConflictError) as raised:
+        draft.confirm_draft(
+            conn, draft_id, role="teacher", content_version=edited.content_version
+        )
+    assert raised.value.code == "DRAFT_REQUIRES_APPROVAL"
+    assert draft.get_draft(conn, draft_id) == edited
+
+    draft.submit_draft(conn, draft_id, role="teacher")
+    draft.approve_draft(
+        conn, draft_id, role="manager", content_version=edited.content_version
+    )
+    exported = draft.export_draft(
+        conn, draft_id, ExportRequest(format="md"), role="teacher"
+    )
+    assert exported.status == "exported"
 
 
 def test_read_only_tools_do_not_write(conn: sqlite3.Connection) -> None:
