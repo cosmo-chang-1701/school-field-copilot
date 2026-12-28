@@ -33,7 +33,7 @@ def test_body_limit_matches_config(conf):
 def test_body_limit_and_413_match_api(conf):
     """以實際請求確認 API 的上限與錯誤內容和 nginx 相同。"""
     limit = _body_limit(conf)
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://localhost")
     # 不存在的路徑：只經過本體大小檢查，不會碰資料庫。
     assert client.post("/api/__limit__", content=b"x" * limit).status_code == 404
     response = client.post("/api/__limit__", content=b"x" * (limit + 1))

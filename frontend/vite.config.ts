@@ -5,7 +5,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:8000",
+      // 字串簡寫會把 Host 改寫成目標位址，後端比對 Origin 時會誤擋區網 IP 開啟的頁面。
+      "/api": { target: "http://127.0.0.1:8000", changeOrigin: false },
     },
   },
 });

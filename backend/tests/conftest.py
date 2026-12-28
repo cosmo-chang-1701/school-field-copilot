@@ -37,7 +37,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
     )
     monkeypatch.setattr(config, "RETRIEVAL_MIN_SCORE", 0.125)
     monkeypatch.setattr(config, "RETRIEVAL_HIGH_SCORE", 0.178)
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="http://localhost") as test_client:
         yield test_client
 
 

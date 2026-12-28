@@ -32,7 +32,7 @@ from app.models import (
 )
 from app.services import llm, qa
 from app.services.errors import ConflictError, InvalidInputError, NotFoundError
-from app.services.reranker import RerankingRetriever
+from app.services.reranker import RerankingRetriever, request_slot
 from app.services.retriever import Retriever
 from app.services.text import strip_punctuation
 
@@ -288,18 +288,21 @@ def create_draft(
     """生成範本草稿並寫入資料庫；檢索與 LLM 呼叫在交易外完成。
 
     submit 為 True 時在同一交易直接送審（pending_review），稽核依序為 create、submit。
+    忙碌時拋出 UnavailableError，不寫入資料。
     """
-    terms = [
-        (row["source_term"], row["target_term"])
-        for row in conn.execute("SELECT source_term, target_term FROM glossary")
-    ]
-    skeleton = build_skeleton(data)
-    if llm.is_enabled():
-        skeleton = _polish(data, skeleton)
-    body, replacements = apply_glossary(skeleton, terms)
-    raw_title = _one_line(data.title) or _TEMPLATES[data.draft_type].name
-    title, _ = apply_glossary(raw_title, terms)
-    references = _find_references(conn, data.draft_type, title, retriever)
+    # 整個請求只佔一個名額，在 LLM 潤飾與建立索引前取得。
+    with request_slot(retriever):
+        terms = [
+            (row["source_term"], row["target_term"])
+            for row in conn.execute("SELECT source_term, target_term FROM glossary")
+        ]
+        skeleton = build_skeleton(data)
+        if llm.is_enabled():
+            skeleton = _polish(data, skeleton)
+        body, replacements = apply_glossary(skeleton, terms)
+        raw_title = _one_line(data.title) or _TEMPLATES[data.draft_type].name
+        title, _ = apply_glossary(raw_title, terms)
+        references = _find_references(conn, data.draft_type, title, retriever)
     document_ids = list(dict.fromkeys(item.document_id for item in references))
 
     now = db.utc_now()

@@ -23,7 +23,7 @@ from app.models import (
 )
 from app.services import llm
 from app.services.errors import ConflictError, InvalidInputError, NotFoundError
-from app.services.reranker import RerankingRetriever
+from app.services.reranker import RerankingRetriever, request_slot
 from app.services.retriever import Chunk, Retriever, SearchHit, query_terms
 from app.services.text import char_ngrams, normalize_text, strip_punctuation
 
@@ -419,11 +419,12 @@ def search_passages(
     top_k: int = 3,
     retriever: Retriever | None = None,
 ) -> list[SearchHit]:
-    """回傳達到檢索門檻的段落，只讀不寫。"""
+    """回傳達到檢索門檻的段落，只讀不寫；忙碌時拋出 UnavailableError。"""
     _require_query(query)
-    if retriever is None:
-        retriever = RerankingRetriever.from_connection(conn)
-    hits = retriever.search(query, top_k=top_k)
+    with request_slot(retriever):
+        if retriever is None:
+            retriever = RerankingRetriever.from_connection(conn)
+        hits = retriever.search(query, top_k=top_k)
     return [hit for hit in hits if hit.score >= config.RETRIEVAL_MIN_SCORE]
 
 
@@ -437,22 +438,25 @@ def build_answer(
     """回答查詢，只讀不寫；空白或只含標點符號時拋出 InvalidInputError。
 
     預設為抽取式組裝；LLM 開啟且 use_llm 時改由 LLM 挑選原句，失敗則退回抽取式。
+    忙碌時拋出 UnavailableError。
     """
     _require_query(query)
-    if retriever is None:
-        retriever = RerankingRetriever.from_connection(conn)
+    # 名額涵蓋索引建立、檢索、重排序與 LLM 呼叫。
+    with request_slot(retriever):
+        if retriever is None:
+            retriever = RerankingRetriever.from_connection(conn)
 
-    hits = retriever.search(query, top_k=config.RETRIEVAL_TOP_K)
-    top_score = hits[0].score if hits else 0.0
-    usable = [hit for hit in hits if hit.score >= config.RETRIEVAL_MIN_SCORE]
+        hits = retriever.search(query, top_k=config.RETRIEVAL_TOP_K)
+        top_score = hits[0].score if hits else 0.0
+        usable = [hit for hit in hits if hit.score >= config.RETRIEVAL_MIN_SCORE]
 
-    generated = None
-    if usable and use_llm and llm.is_enabled():
-        try:
-            generated = _generate(conn, query, usable)
-        except llm.LLMError as error:
-            llm.warn_fallback("問答挑句", error)
-    sentences, citations = generated or _extract(conn, query, usable)
+        generated = None
+        if usable and use_llm and llm.is_enabled():
+            try:
+                generated = _generate(conn, query, usable)
+            except llm.LLMError as error:
+                llm.warn_fallback("問答挑句", error)
+        sentences, citations = generated or _extract(conn, query, usable)
     contents = {hit.chunk.chunk_id: hit.chunk.content for hit in usable}
     sentences, citations = filter_sentences(sentences, citations, contents)
 

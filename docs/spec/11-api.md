@@ -7,13 +7,23 @@
 | :-- | :-- | :-- |
 | 403 | `INVALID_ROLE` | `X-Demo-Role` 不是 `teacher`、`admin`、`manager`（完全相符；未帶視為 `teacher`） |
 | 403 | `FORBIDDEN` | 角色無權執行 |
-| 403 | `CROSS_SITE` | `/api` 的 POST／PUT／PATCH 帶有 `Sec-Fetch-Site: cross-site` |
+| 403 | `CROSS_SITE` | `/api` 的寫入請求（GET、HEAD、OPTIONS 以外的方法）來自其他來源（判斷規則見下） |
+| 421 | `HOST_NOT_ALLOWED` | 任何路徑（含 `/healthz`、`/docs`）的 `Host` 缺少或不在允許清單（重複的 `Host` 由 uvicorn 先回 400） |
 | 413 | `CONTENT_TOO_LARGE` | `/api` 的請求本體超過 `UPLOAD_MAX_BYTES * 3 + 65536` 位元組（不論有無 `Content-Length`） |
 | 422 | `VALIDATION_ERROR` | 請求欄位不符；`message` 只列欄位位置與原因，不回傳輸入內容 |
 | 500 | `INTERNAL_ERROR` | 未預期的錯誤；固定訊息，例外內容只記 log |
 | 其他 | `HTTP_<status>` | 框架層錯誤（如 404 路徑不存在、405），保留原 headers |
 
 業務錯誤的 `error_code` 見下方端點表。
+
+`Host` 允許清單（防 DNS rebinding，與 `frontend/nginx.conf` 一致）：`localhost`（不分大小寫）、IPv4 位址、方括號 IPv6 位址，埠號可有可無。
+
+`CROSS_SITE` 判斷順序：
+1. 帶有 `Sec-Fetch-Site` 時，只接受 `same-origin` 或 `none`。
+2. 否則帶有 `Origin` 時，其主機與埠號須與 `Host` 相同（主機不分大小寫；省略的埠號依 `Origin` 的協定視為 80 或 443；埠號限 1 至 5 位數字；`null` 拒絕）。
+3. 兩者皆無時放行（非瀏覽器呼叫端）。
+
+`MODEL_UNAVAILABLE`（503）發生於模型載入失敗，或系統忙碌、模型準備中（見 [5.2](05-algorithms.md)）；此時不寫入任何資料，可稍後再試。
 
 ### 端點
 

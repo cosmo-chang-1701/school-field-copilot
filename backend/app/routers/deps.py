@@ -5,6 +5,7 @@
 實作里程碑：M2
 """
 
+import re
 import sqlite3
 from collections.abc import Callable, Iterator
 from typing import Annotated, get_args
@@ -15,7 +16,13 @@ from app import db
 from app.models import Role
 from app.routers.errors import PermissionDeniedError
 
-_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH"})
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+_SAME_SITE_VALUES = frozenset({"same-origin", "none"})
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+# 主機名稱（或方括號 IPv6）與選填的埠號。
+_AUTHORITY = r"(\[[^\]/@]*\]|[^\[\]:/?#@]+)(?::([0-9]{1,5}))?"
+_ORIGIN_RE = re.compile(rf"(https?)://{_AUTHORITY}", re.IGNORECASE)
+_HOST_RE = re.compile(_AUTHORITY)
 
 
 def get_conn() -> Iterator[sqlite3.Connection]:
@@ -51,10 +58,34 @@ def require_roles(*roles: Role) -> Callable[..., Role]:
     return check
 
 
+def _origin_matches_host(origin: str, host: str) -> bool:
+    """比對 Origin 與 Host 的主機與埠號；省略的埠號依 Origin 的協定補上。"""
+    source = _ORIGIN_RE.fullmatch(origin)
+    target = _HOST_RE.fullmatch(host)
+    if not source or not target:
+        return False
+    default = _DEFAULT_PORTS[source[1].lower()]
+    return (source[2].lower(), int(source[3] or default)) == (
+        target[1].lower(),
+        int(target[2] or default),
+    )
+
+
 def reject_cross_site(request: Request) -> None:
-    """阻擋瀏覽器標示為跨站的寫入請求。"""
-    if (
-        request.method in _WRITE_METHODS
-        and request.headers.get("sec-fetch-site") == "cross-site"
-    ):
+    """阻擋其他網站透過瀏覽器送出的寫入請求。
+
+    有 Sec-Fetch-Site 時只接受 same-origin 與 none；沒有時（如以 http 連區網 IP）
+    改比對 Origin 與 Host。兩個標頭都沒有視為非瀏覽器呼叫端。
+    """
+    if request.method in _SAFE_METHODS:
+        return
+    site = request.headers.get("sec-fetch-site")
+    origin = request.headers.get("origin")
+    if site is not None:
+        allowed = site in _SAME_SITE_VALUES
+    else:
+        allowed = origin is None or _origin_matches_host(
+            origin, request.headers.get("host", "")
+        )
+    if not allowed:
         raise PermissionDeniedError("CROSS_SITE", "不接受跨站請求。")
