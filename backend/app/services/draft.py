@@ -37,6 +37,8 @@ from app.services.retriever import Retriever
 from app.services.text import strip_punctuation
 
 _ENTITY = "draft"
+# MCP server 寫入的建立者角色；這類草稿一律須主管核准。
+_AGENT_ROLE = "mcp_agent"
 _POLISH_MAX_CHARS = 15_000
 
 
@@ -442,12 +444,17 @@ def submit_draft(conn: sqlite3.Connection, draft_id: int, *, role: str) -> Draft
 def confirm_draft(
     conn: sqlite3.Connection, draft_id: int, *, role: str, content_version: str
 ) -> DraftDetail:
-    """低風險草稿自評確認；高風險草稿一律須主管核准。"""
+    """低風險草稿自評確認；高風險與 MCP 代理建立的草稿一律須主管核准。"""
     with db.transaction(conn):
         row = _fetch(conn, draft_id)
         if row["risk_level"] == "high":
             raise ConflictError(
                 "DRAFT_REQUIRES_APPROVAL", "高風險草稿須送主管核准，不可自評確認。"
+            )
+        if row["created_by_role"] == _AGENT_ROLE:
+            raise ConflictError(
+                "DRAFT_REQUIRES_APPROVAL",
+                "MCP 代理建立的草稿須送主管核准，不可自評確認。",
             )
         _require_status(row, "draft")
         _require_version(row, content_version)
@@ -494,6 +501,16 @@ def reject_draft(
         return get_draft(conn, draft_id)
 
 
+def _was_approved(conn: sqlite3.Connection, draft_id: int) -> bool:
+    """稽核紀錄中是否有主管核准。"""
+    found = conn.execute(
+        "SELECT 1 FROM audit_log"
+        " WHERE entity_type = ? AND entity_id = ? AND action = 'approve'",
+        (_ENTITY, draft_id),
+    ).fetchone()
+    return found is not None
+
+
 def _md_filename(title: str, draft_id: int) -> str:
     """移除檔名不可用字元與控制字元；清空時改用編號。"""
     name = "".join(
@@ -507,10 +524,19 @@ def _md_filename(title: str, draft_id: int) -> str:
 def export_draft(
     conn: sqlite3.Connection, draft_id: int, data: ExportRequest, *, role: str
 ) -> ExportResult:
-    """匯出已放行的草稿；只有首次匯出寫稽核並計省時。"""
+    """匯出已放行的草稿；只有首次匯出寫稽核並計省時。
+
+    MCP 代理建立的草稿另須有主管核准的稽核紀錄，舊資料的自評確認不算放行。
+    """
     with db.transaction(conn):
         row = _fetch(conn, draft_id)
-        if row["status"] not in ("approved", "self_confirmed", "exported"):
+        unapproved_agent = row["created_by_role"] == _AGENT_ROLE and not _was_approved(
+            conn, draft_id
+        )
+        if (
+            row["status"] not in ("approved", "self_confirmed", "exported")
+            or unapproved_agent
+        ):
             raise ConflictError(
                 "DRAFT_NOT_APPROVED", "草稿尚未核准或確認，不可匯出。"
             )

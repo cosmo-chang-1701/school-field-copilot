@@ -5,7 +5,7 @@ import { CONFIDENCE_LABELS } from "../../labels";
 import { Feedback } from "./Feedback";
 
 const CONFIDENCE_TONES = {
-  high: "good",
+  high: "neutral",
   medium: "neutral",
   low: "warn",
 } as const;
@@ -41,9 +41,14 @@ export function Answer({
         </>
       ) : (
         <>
-          <StatusBadge tone={CONFIDENCE_TONES[result.confidence]}>
-            信心：{CONFIDENCE_LABELS[result.confidence]}
-          </StatusBadge>
+          <p>
+            <StatusBadge tone={CONFIDENCE_TONES[result.confidence]}>
+              檢索相關度：{CONFIDENCE_LABELS[result.confidence]}
+            </StatusBadge>{" "}
+            <span className="hint">
+              依段落與問題的相關度計算，不代表答案正確
+            </span>
+          </p>
           <ul className="list">
             {result.sentences.map((sentence, index) => {
               const cited = result.citations

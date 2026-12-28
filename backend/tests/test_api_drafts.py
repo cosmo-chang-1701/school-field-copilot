@@ -384,3 +384,48 @@ def test_version_separates_title_from_content(client: TestClient) -> None:
     first = _act(client, draft_id, "edit", title="甲乙", content="丙").json()
     second = _act(client, draft_id, "edit", title="甲", content="乙丙").json()
     assert first["content_version"] != second["content_version"]
+
+
+@pytest.mark.parametrize("status", STATUSES)
+def test_confirm_agent_draft_requires_approval(
+    client: TestClient, api_conn: sqlite3.Connection, status: str
+) -> None:
+    """MCP 代理建立的低風險草稿，任何狀態與角色自評都回 409。"""
+    draft_id = _create(client)["id"]
+    with db.transaction(api_conn):
+        api_conn.execute(
+            "UPDATE drafts SET status = ?, created_by_role = 'mcp_agent'"
+            " WHERE id = ?",
+            (status, draft_id),
+        )
+    before = _snapshot(api_conn)
+
+    for role in ("teacher", "admin", "manager"):
+        for body in ({}, {"content_version": "stale"}):
+            response = _act(
+                client, draft_id, "confirm", {"X-Demo-Role": role}, **body
+            )
+            assert response.status_code == 409
+            assert response.json()["error_code"] == "DRAFT_REQUIRES_APPROVAL"
+    assert _snapshot(api_conn) == before
+
+
+@pytest.mark.parametrize("status", ["self_confirmed", "exported"])
+def test_export_unapproved_agent_draft_is_refused(
+    client: TestClient, api_conn: sqlite3.Connection, status: str
+) -> None:
+    """舊資料中未經主管核准的 MCP 草稿，匯出回 409 且資料不變。"""
+    draft_id = _create(client)["id"]
+    with db.transaction(api_conn):
+        api_conn.execute(
+            "UPDATE drafts SET status = ?, created_by_role = 'mcp_agent'"
+            " WHERE id = ?",
+            (status, draft_id),
+        )
+    before = _snapshot(api_conn)
+
+    response = _act(client, draft_id, "export", MANAGER)
+
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "DRAFT_NOT_APPROVED"
+    assert _snapshot(api_conn) == before

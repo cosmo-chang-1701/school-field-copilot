@@ -5,7 +5,8 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services import qa, reranker
+from app.models import DraftCreate
+from app.services import draft, qa, reranker
 
 # 在 client fixture 換成字面檢索替身之前，先保留真正的建構方法。
 _REAL_FROM_CONNECTION = qa.RerankingRetriever.__dict__["from_connection"]
@@ -117,6 +118,42 @@ def test_full_flow_updates_metrics(client: TestClient) -> None:
         ("approve", "manager"),
         ("export", "teacher"),
     ]
+
+
+def test_agent_draft_needs_manager_after_rejection(
+    client: TestClient, api_conn: sqlite3.Connection
+) -> None:
+    """MCP 代理草稿被退回並修改後仍不可自評，須主管核准才可匯出。"""
+    created = draft.create_draft(
+        api_conn,
+        DraftCreate(draft_type="activity_record", title="紀錄", points=["要點"]),
+        role="mcp_agent",
+        submit=True,
+    )
+    url = f"/api/drafts/{created.id}"
+    rejected = client.post(
+        f"{url}/reject",
+        json={"content_version": created.content_version, "note": "請補充"},
+        headers=MANAGER,
+    )
+    assert rejected.status_code == 200, rejected.text
+    edited = client.put(url, json={"title": "紀錄", "content": "補充內文"})
+    assert edited.status_code == 200, edited.text
+
+    release = {"content_version": edited.json()["content_version"]}
+    own = client.post(f"{url}/confirm", json=release)
+    assert own.status_code == 409
+    assert own.json()["error_code"] == "DRAFT_REQUIRES_APPROVAL"
+    assert client.get(url).json() == edited.json()
+    early = client.post(f"{url}/export", json={"format": "md"})
+    assert early.json()["error_code"] == "DRAFT_NOT_APPROVED"
+
+    assert client.post(f"{url}/submit").status_code == 200
+    approved = client.post(f"{url}/approve", json=release, headers=MANAGER)
+    assert approved.status_code == 200, approved.text
+    # 首次匯出與已匯出後再次匯出都可行。
+    assert client.post(f"{url}/export", json={"format": "md"}).status_code == 200
+    assert client.post(f"{url}/export", json={"format": "line"}).status_code == 200
 
 
 def test_model_load_failure_leaves_no_records(

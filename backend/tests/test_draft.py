@@ -7,9 +7,10 @@ from collections.abc import Callable, Iterator
 import pytest
 
 from app import config, db
-from app.models import Citation, DraftCreate, DraftDetail
+from app.models import Citation, DraftCreate, DraftDetail, DraftUpdate, ExportRequest
 from app.seed import seed
 from app.services import draft, llm, qa
+from app.services.errors import ConflictError
 from app.services.reranker import RerankingRetriever
 from app.services.retriever import NgramBM25Retriever
 
@@ -344,3 +345,93 @@ def test_multiline_quotes_stay_inside_their_list_item() -> None:
         "內文\n\n參考依據\n\n"
         "・「下列行為一律禁止：\n  ・擅自離校。\n\n  ・帶訪客進教室。」（出處：規則）"
     )
+
+
+@pytest.mark.parametrize("draft_type", ["activity_record", "weekly_summary"])
+def test_agent_draft_cannot_be_self_confirmed(draft_type: str) -> None:
+    """MCP 代理建立的低風險草稿各狀態都不可自評；送審核准後可匯出。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        detail = draft.create_draft(
+            conn,
+            DraftCreate(draft_type=draft_type, title="測試", points=["要點"]),
+            role="mcp_agent",
+            retriever=NgramBM25Retriever.from_connection(conn),
+            submit=True,
+        )
+
+        def assert_refused() -> None:
+            """任何角色、任何版本都回需要核准，狀態與稽核不變。"""
+            before = draft.get_draft(conn, detail.id)
+            for role in ("teacher", "admin", "manager"):
+                for version in (before.content_version, "stale"):
+                    with pytest.raises(ConflictError) as raised:
+                        draft.confirm_draft(
+                            conn, detail.id, role=role, content_version=version
+                        )
+                    assert raised.value.code == "DRAFT_REQUIRES_APPROVAL"
+                    assert "主管核准" in raised.value.message
+            assert draft.get_draft(conn, detail.id) == before
+
+        assert_refused()
+        draft.reject_draft(
+            conn,
+            detail.id,
+            role="manager",
+            content_version=detail.content_version,
+            note="請補充",
+        )
+        assert_refused()
+        draft.update_draft(
+            conn, detail.id, DraftUpdate(title="修改", content="新內文"), role="teacher"
+        )
+        assert_refused()
+        submitted = draft.submit_draft(conn, detail.id, role="teacher")
+        assert_refused()
+        approved = draft.approve_draft(
+            conn,
+            detail.id,
+            role="manager",
+            content_version=submitted.content_version,
+        )
+        assert approved.status == "approved"
+        exported = draft.export_draft(
+            conn, detail.id, ExportRequest(format="md"), role="teacher"
+        )
+        assert exported.status == "exported"
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("status", ["self_confirmed", "exported", "approved"])
+def test_agent_draft_export_requires_manager_approval(status: str) -> None:
+    """舊資料中未經主管核准的 MCP 草稿不可匯出，資料不變。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        detail = draft.create_draft(
+            conn,
+            DraftCreate(draft_type="weekly_summary", title="測試", points=["要點"]),
+            role="mcp_agent",
+            retriever=NgramBM25Retriever.from_connection(conn),
+        )
+        conn.execute(
+            "UPDATE drafts SET status = ? WHERE id = ?", (status, detail.id)
+        )
+        conn.commit()
+        before = draft.get_draft(conn, detail.id)
+        events = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+        with pytest.raises(ConflictError) as raised:
+            draft.export_draft(
+                conn, detail.id, ExportRequest(format="md"), role="teacher"
+            )
+
+        assert raised.value.code == "DRAFT_NOT_APPROVED"
+        assert draft.get_draft(conn, detail.id) == before
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == events
+    finally:
+        conn.close()
