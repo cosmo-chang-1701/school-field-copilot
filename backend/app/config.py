@@ -70,6 +70,12 @@ DOCUMENT_STALE_DAYS: int = _env_int("DOCUMENT_STALE_DAYS", 180)
 MAX_CHUNKS_PER_DOCUMENT: int = _env_int("MAX_CHUNKS_PER_DOCUMENT", 200)
 # 同時進行重排序的上限
 RERANK_MAX_CONCURRENCY: int = _env_int("RERANK_MAX_CONCURRENCY", 2)
+# 同時進行問答、建立草稿等模型工作的請求上限（至少 1），超過時立即回模型不可用。
+# 不可接近同步路由的執行緒池大小（約 40），否則其他端點會一起停住。
+# 知識庫愈大，每個請求佔用名額愈久，503 會增加。
+RERANK_MAX_PENDING: int = _env_int("RERANK_MAX_PENDING", 8)
+# 等待模型載入鎖、等待推論名額的期限（秒）；兩段各自計算。
+RERANK_WAIT_SECONDS: float = _env_float("RERANK_WAIT_SECONDS", 30)
 
 # API 輸入上限
 UPLOAD_MAX_BYTES: int = _env_int("UPLOAD_MAX_BYTES", 1_048_576)

@@ -2,7 +2,7 @@
 
 - `docker compose up --build` 一條指令啟動（免本機 Python/Node）。
 - `web` 服務對外預設綁定 `127.0.0.1:8080`，可由 `.env` 的 `WEB_BIND`、`WEB_PORT` 覆寫；等待 `api` 的 `GET /healthz` 通過後啟動。`api` 不對外開埠。
-- `web`（nginx）只接受 `Host` 為 `localhost` 或 IP 位址字面值的請求，其他回 421；`/api/` 請求本體上限與後端一致。
+- `web`（nginx）只接受 `Host` 為 `localhost` 或 IP 位址字面值的請求，其他回 421；`api` 本身也以相同的允許清單檢查 `Host`（含直接開放埠號時）；`/api/` 請求本體上限與後端一致。
 - SQLite 掛載於 named volume `app-data`，重排序模型掛載於 `model-cache`，重建容器不遺失。模型不放進映像，首次使用時下載。
 - 容器以非 root 使用者運行，移除所有 capabilities 並設 `no-new-privileges`；`.dockerignore` 採允許清單，映像不含測試、評估資料、模型、資料庫與 `.env`。
 - `mcp` 服務使用 profile：`docker compose --profile tools run --rm mcp`；與 `api` 共用映像與兩個 volume，等 `api` 健康後啟動。

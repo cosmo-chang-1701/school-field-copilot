@@ -4,7 +4,7 @@
 services:
   api:
     # 一、開放 api 到本機 8000 埠（例如查看 http://localhost:8000/docs）。
-    #     直連 api 不經 nginx 的 Host 檢查，請只綁 127.0.0.1。
+    #     api 與 nginx 一樣只接受以 localhost 或 IP 位址連線，但沒有身分驗證，請只綁 127.0.0.1。
     # ports:
     #   - "127.0.0.1:8000:8000"
 

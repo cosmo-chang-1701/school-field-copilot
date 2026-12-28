@@ -81,7 +81,7 @@ def _small_app() -> FastAPI:
 @pytest.fixture
 def small() -> TestClient:
     """小型應用的測試用戶端。"""
-    return TestClient(_small_app(), raise_server_exceptions=False)
+    return TestClient(_small_app(), base_url="http://localhost", raise_server_exceptions=False)
 
 
 def _outcome(response) -> tuple[int, str]:
@@ -213,7 +213,7 @@ def test_repeated_startup_does_not_duplicate_seed(
     before = _counts(api_conn)
     assert any(before)
 
-    with TestClient(app):
+    with TestClient(app, base_url="http://localhost"):
         pass
 
     assert _counts(api_conn) == before
@@ -237,7 +237,7 @@ def test_main_api_applies_role_and_cross_site_checks(
     spec = importlib.util.find_spec("app.main")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    probe = TestClient(module.app)
+    probe = TestClient(module.app, base_url="http://localhost")
     url = "/api/documents/_probe/x"
 
     assert probe.get(url).status_code == 200

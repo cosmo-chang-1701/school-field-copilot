@@ -1,5 +1,6 @@
 """FastAPI 入口。"""
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -25,6 +26,39 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         conn.close()
     yield
+
+
+# 與 frontend/nginx.conf 的允許清單一致：localhost、IPv4、方括號 IPv6，埠號可有可無。
+_OCTET = r"(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])"
+_ALLOWED_HOST_RE = re.compile(
+    rf"((?i:localhost)|({_OCTET}\.){{3}}{_OCTET}"
+    r"|\[[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\])(:[0-9]+)?"
+)
+
+
+class HostCheckMiddleware:
+    """拒絕不在允許清單的 Host（防 DNS rebinding），適用所有路徑。"""
+
+    def __init__(self, app: ASGIApp) -> None:
+        """包住下一層 ASGI 應用程式。"""
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Host 缺少、重複或不允許時回 421。"""
+        if scope["type"] == "http":
+            hosts = [value for name, value in scope["headers"] if name == b"host"]
+            if len(hosts) != 1 or not _ALLOWED_HOST_RE.fullmatch(
+                hosts[0].decode("latin-1")
+            ):
+                body = ErrorResponse(
+                    error_code="HOST_NOT_ALLOWED",
+                    message="僅接受以 localhost 或 IP 位址連線。",
+                )
+                await JSONResponse(body.model_dump(), status_code=421)(
+                    scope, receive, send
+                )
+                return
+        await self.app(scope, receive, send)
 
 
 class BodyLimitMiddleware:
@@ -77,6 +111,8 @@ class BodyLimitMiddleware:
 app = FastAPI(title="校園現場陪跑助理 Field Copilot", lifespan=lifespan)
 register_error_handlers(app)
 app.add_middleware(BodyLimitMiddleware)
+# 後加入者在外層：Host 不合法時不讀取請求本體。
+app.add_middleware(HostCheckMiddleware)
 
 # 整個 /api 都檢查角色，讓 GET 也會拒絕未知角色。
 api = APIRouter(

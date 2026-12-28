@@ -9,7 +9,8 @@ import logging
 import math
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import lru_cache
 from pathlib import Path
 
@@ -22,6 +23,7 @@ Scorer = Callable[[str, Sequence[str]], Sequence[float]]
 
 
 MODEL_UNAVAILABLE_MESSAGE = "重排序模型暫時無法使用，請稍後再試。"
+MODEL_BUSY_MESSAGE = "系統忙碌或模型準備中，請稍後再試。"
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,59 @@ logger = logging.getLogger(__name__)
 _load_lock = threading.Lock()
 # 限制同時推論的數量；至少為 1，避免設定錯誤造成永久等待。
 _inference_slots = threading.BoundedSemaphore(max(1, config.RERANK_MAX_CONCURRENCY))
+# 目前佔用名額的請求數；_local 記錄本執行緒是否已佔用，避免重複計數。
+_pending_lock = threading.Lock()
+_pending = 0
+_local = threading.local()
+
+
+def _busy() -> UnavailableError:
+    """超過上限或等待逾時的錯誤。"""
+    return UnavailableError("MODEL_UNAVAILABLE", MODEL_BUSY_MESSAGE)
+
+
+@contextmanager
+def admitted() -> Iterator[None]:
+    """為目前的請求佔用一個名額；額滿時立即拒絕，離開時一定歸還。
+
+    同一執行緒內再次進入不重複計數。須在建立索引等耗時工作之前進入。
+    """
+    global _pending
+    if getattr(_local, "held", False):
+        yield
+        return
+    with _pending_lock:
+        if _pending >= max(1, config.RERANK_MAX_PENDING):
+            raise _busy()
+        _pending += 1
+    _local.held = True
+    try:
+        yield
+    finally:
+        _local.held = False
+        with _pending_lock:
+            _pending -= 1
+
+
+def request_slot(retriever: object | None) -> AbstractContextManager[None]:
+    """使用預設檢索器（retriever 為 None）時佔用名額；呼叫端自備時不佔用。"""
+    return admitted() if retriever is None else nullcontext()
+
+
+@contextmanager
+def _acquired(
+    lock: "threading.Lock | threading.Semaphore", timeout: float | None
+) -> Iterator[None]:
+    """在期限內取得鎖或名額，逾時拋出 UnavailableError；timeout 為 None 時一直等。"""
+    if timeout is not None:
+        timeout = min(max(0.0, timeout), threading.TIMEOUT_MAX)
+    # Lock 不接受 None；不限期時不帶參數。
+    if not (lock.acquire() if timeout is None else lock.acquire(timeout=timeout)):
+        raise _busy()
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 @lru_cache(maxsize=None)
@@ -40,9 +95,12 @@ def _create_model(name: str, cache_dir: Path):
     return TextCrossEncoder(model_name=name, cache_dir=str(cache_dir))
 
 
-def _load_model(name: str, cache_dir: Path):
-    """取得模型，同一行程只載入一次；載入失敗時拋出 UnavailableError。"""
-    with _load_lock:
+def _load_model(name: str, cache_dir: Path, *, timeout: float | None = None):
+    """取得模型，同一行程只載入一次；載入失敗時拋出 UnavailableError。
+
+    timeout 只限制等待其他執行緒載入的時間，自己執行的下載與載入不受限。
+    """
+    with _acquired(_load_lock, timeout):
         try:
             return _create_model(name, cache_dir)
         except Exception as exc:
@@ -58,10 +116,19 @@ def preload() -> None:
 
 
 def _model_scorer(query: str, documents: Sequence[str]) -> list[float]:
-    """預設評分器：本機重排序模型。"""
-    model = _load_model(config.RERANK_MODEL, config.MODEL_CACHE_DIR)
-    with _inference_slots:
-        return list(model.rerank(query, documents))
+    """預設評分器：本機重排序模型。
+
+    忙碌（超過 RERANK_MAX_PENDING 或等待超過 RERANK_WAIT_SECONDS）時
+    拋出 UnavailableError。
+    """
+    with admitted():
+        model = _load_model(
+            config.RERANK_MODEL,
+            config.MODEL_CACHE_DIR,
+            timeout=config.RERANK_WAIT_SECONDS,
+        )
+        with _acquired(_inference_slots, config.RERANK_WAIT_SECONDS):
+            return list(model.rerank(query, documents))
 
 
 def _sigmoid(logit: float) -> float:

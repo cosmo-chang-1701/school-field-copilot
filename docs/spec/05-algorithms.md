@@ -10,6 +10,7 @@
 - 預設實作為本機兩段式檢索，不需 API Key；本機重排序模型首次下載後可離線：
   1. **字面檢索**：中文 char n-gram（1-gram / 2-gram / 3-gram）+ BM25 混合評分，取出所有字面分數大於 0 的段落作為候選（上限 `RERANK_CANDIDATES`，預設值不小於語料分塊總數）。
   2. **重排序**：本機 cross-encoder（`BAAI/bge-reranker-base`，MIT）重新評分排序，段落分數為 `sigmoid(logit)`。
+  - **忙碌保護**：以請求為單位取名額。問答、建立草稿與 MCP 段落搜尋在建立索引、字面檢索與 LLM 呼叫之前取得，整個請求只佔一個。同時最多 `RERANK_MAX_PENDING`（預設 8，至少 1），超過立即回 503 `MODEL_UNAVAILABLE`，不做任何檢索或 LLM 呼叫。此值不可接近同步路由的執行緒池大小（約 40），否則其他端點會一起停住。知識庫愈大或 LLM 愈慢，名額佔用愈久，503 會增加。已取得名額的請求，等待模型載入鎖與等待推論名額各有 `RERANK_WAIT_SECONDS`（預設 30 秒）的期限（兩段各自計算，不合計；建立草稿每次檢索各自計算），逾時同樣回 503。正在下載或載入模型的那一個請求與推論本身不受期限中斷；預先下載指令不受名額與期限限制。
 - 門檻集中定義於 `config.py`（可由環境變數覆寫）：`RETRIEVAL_MIN_SCORE`、`RETRIEVAL_HIGH_SCORE`，由校準集 `eval/calibration.json` 以固定公式決定（`run_eval.py --calibrate`）：
   - `MIN = sigmoid(logit(u) + 0.5)`，`u` 為校準集不可答題的最高 Top-1 分數。
   - `HIGH` 取校準集可答題 Top-1 中位數與 `MIN + 0.001` 的較大者。
