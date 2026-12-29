@@ -7,11 +7,11 @@
   1. **本機優先（Local-First）**：預設路徑必須零外部服務、零 API Key 即可完整運行（不需 API Key；本機重排序模型首次下載後可離線）。
   2. **可查證（Verifiable）**：問答每句必須綁定引文（Citation），且引文必須通過原文子字串與重疊校驗。
   3. **誠實拒答（Honest Refusal）**：檢索分數不足或校驗失敗時，必須明確拒答並自動建立未解問題。
-  4. **風險分級的人在迴路（Tiered Human-in-the-Loop）**：對外通知須主管核准、內部紀錄須建立者確認；未放行前 UI 與 API 雙重阻擋匯出／複製；系統不提供自動寄送功能。
+  4. **風險分級的人在迴路（Tiered Human-in-the-Loop）**：對外通知須主管核准、內部紀錄須自評確認或經主管核准；MCP 代理建立的草稿不論類型一律須主管核准；未放行前 UI 與 API 雙重阻擋匯出／複製；系統不提供自動寄送功能。
   5. **量測驅動（Metric-Driven）**：所有互動寫入 `events`，看板指標即時計算，禁止寫死數據。
 
 ### 公開與安全紅線（MUST NOT VIOLATE）
-- 全 Repo **禁止**出現真實學校或組織名稱、標誌、真實個資、個人背景或製作動機。
-- 僅允許連結以下公開專案：`spec-ops-pipeline`、`nexus-seeker`、`sc-translation-pack`；其餘設計模式僅描述概念，不寫名稱。
+- 全 Repo **禁止**出現真實學校或組織名稱、標誌與真實個資；內容一律使用虛構情境與合成資料。
+- 僅允許連結以下公開專案：`spec-ops-pipeline`、`nexus-seeker`、`sc-translation-pack`。
 - Repo 與 Docker Image **禁止**包含任何密鑰、本機絕對路徑或真實資料庫檔案。
 - 每頁介面必須固定標示：`開源 demo｜虛構情境與合成資料`。
