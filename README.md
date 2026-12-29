@@ -17,30 +17,46 @@ M1 至 M4 已完成。M1 包含資料層、種子資料、檢索、抽取式問�
 - 更新文件需封存舊檔，再以新標題上傳。
 - 低風險草稿被退回後，修改即可自評確認並匯出，不必再經主管。MCP 工具建立的草稿例外：不可自評確認（含退回後修改），一律須主管核准。
 - 首次下載模型期間或同時提問的人較多時，提問與建立草稿可能回 503（系統忙碌或模型準備中），請稍後再試。觸發下載的那一個請求會一直等到完成。
-- 答案與引文是從原文逐字截取的片段：句中換行會接回，以冒號結尾的引導句會和其後的清單一起引用，但仍不保證語意完整。引導句未以冒號結尾（例如「下列行為禁止」之後直接列清單）時，項目可能少了「不得」「禁止」等前提，看起來甚至與原意相反；清單跨兩個分塊時，後面的項目同樣沒有引導句；沒有標點的欄位行（例如「地點：…」換行「對象：…」）會併在一起；引用區塊（`>`）內的換行仍會切開；引導句後面若是沒有清單符號的逐行文字，第二句起會失去引導句；引導句後空一行才接一般文字時，兩者分開引用；長文件分塊切在行尾時，硬換行的句子可能只顯示講到一半的部分，下一塊的片段也可能從行中開始；分塊切在行中時，重疊開頭落在引導句清單內會使下一塊的整個清單被略過，被修掉最後一行的片段也可能不完整；「○」開頭的代稱與清單符號只能依後接字詞判斷，可能誤判。預設的抽取式與開啟 LLM 都有這些限制。展開引文只會看到該片段、文件與章節名稱，重要事項請到「知識庫管理」頁檢視原文件的前後文。
+- 答案與引文是從原文逐字截取的片段，不保證語意完整：清單可能缺少「不得」「禁止」等前提而看似與原意相反，長文件的分塊處也可能只顯示半句或漏掉清單；預設的抽取式與開啟 LLM 都有此限制。展開引文只會看到片段、文件與章節名稱，重要事項請到「知識庫管理」頁檢視原文件的前後文。各種情形見[規格 05 §5.3](docs/spec/05-algorithms.md#53-問答與引文校驗qa--citation-verification)。
 - 開啟 LLM 後，問答時模型只負責挑選原文片段，不撰寫答案；但仍可能挑到不切題的內容，或漏掉例外條款。LLM 潤飾的草稿也需人工核對事實。
 
 完整規劃見 [規格文件](docs/SPEC.md)。
 
 ## Docker 快速開始
 
-只需要 Docker 與 Docker Compose v2，不需本機的 Python 或 Node.js，也不需任何 API Key。在專案根目錄執行：
+### 系統需求
+
+- Git、Docker（Engine 或 Desktop）與 Docker Compose（v2 以上）。不需本機的 Python 或 Node.js，也不需任何 API Key；`make` 可有可無。
+- 磁碟：映像約 0.6 GB（後端 539 MB、網頁 90.5 MB），重排序模型快取約 1.1 GB；建置快取另計。
+- 記憶體：`api` 容器載入模型前約 60 MB，載入後約 1.5 GB，實測高峰約 1.9 GB。MCP 容器執行搜尋時會另外載入一份模型，再占約 1.4 GB。量測時只有種子資料，高峰含一輪 8 個同時提問；文件較多或同時提問較多時可能更高，這些數字不是上限。
+- 首次建置與下載模型需要網路。
+
+以上為 linux/amd64 的實測值（`docker image ls`、模型目錄大小、`docker stats` 與 cgroup 的 `memory.peak`），其他環境可能不同。
+
+### 啟動步驟
 
 ```bash
-docker compose up --build
+git clone https://github.com/cosmo-chang-1701/school-field-copilot.git
+cd school-field-copilot
+docker compose up --build -d                              # 建置並在背景啟動
+docker compose run --rm api python -m app.download_model  # 下載模型（或 make model）
 ```
 
-啟動後瀏覽 http://localhost:8080 。需要改埠號或啟用 LLM 時，複製 [`.env.example`](.env.example) 為 `.env` 再修改（`.env` 不進版本控制）。
+下載成功時最後會顯示「重排序模型已備妥。」。若顯示「重排序模型暫時無法使用，請稍後再試。」（可能伴隨錯誤堆疊），請確認網路與磁碟空間後重新執行同一個指令。
+
+接著用瀏覽器開啟 http://localhost:8080 。若 8080 已被占用（啟動時出現埠號衝突錯誤），把 `.env.example` 複製為 `.env`、修改 `WEB_PORT`，重新執行 `docker compose up -d`，網址也改用新的埠號。
+
+停止服務（保留資料與模型）：
+
+```bash
+docker compose --profile tools down
+```
+
+需要改埠號或啟用 LLM 時，複製 [`.env.example`](.env.example) 為 `.env` 再修改。`.env` 不進版本控制，且只有 Docker Compose 會讀取；本機開發的後端不讀，需自行設定環境變數。
 
 ### 重排序模型
 
-模型 `BAAI/bge-reranker-base`（MIT 授權）約 1 GB，不含在映像內。首次提問時下載，或在提問前先執行：
-
-```bash
-make model
-# 沒有 make 時
-docker compose run --rm api python -m app.download_model
-```
+模型 `BAAI/bge-reranker-base`（MIT 授權）約 1.1 GB，不含在映像內。略過上面的下載步驟時，會在首次需要模型時才下載：提問、建立草稿，或透過 MCP 搜尋知識庫、建立草稿。
 
 下載完成後存放於 `model-cache` volume，之後離線可用。下載期間瀏覽器若先逾時，稍後重試即可。
 
@@ -137,7 +153,7 @@ uvicorn app.main:app --app-dir backend --reload --port 8000
 pytest backend/tests
 ```
 
-首次執行檢索（例如跑評估）需下載約 1 GB 的重排序模型 `BAAI/bge-reranker-base`（MIT 授權），之後離線可用，不需任何 API Key。模型預設存放於 `backend/data/models`，可用環境變數 `FIELD_COPILOT_MODEL_DIR` 指定位置。模型尚未下載時，需要模型的測試會略過。
+首次執行檢索（例如跑評估）需下載約 1.1 GB 的重排序模型 `BAAI/bge-reranker-base`（MIT 授權），之後離線可用，不需任何 API Key。模型預設存放於 `backend/data/models`，可用環境變數 `FIELD_COPILOT_MODEL_DIR` 指定位置。模型尚未下載時，需要模型的測試會略過。
 
 實測結果與限制見 [評估報告](backend/eval/results.md)。
 
@@ -176,7 +192,7 @@ curl -X POST http://localhost:8000/api/questions \
 
 ```bash
 cd frontend
-npm install          # 安裝
+npm ci               # 依 lock 檔安裝
 npm run dev          # 開發伺服器
 npx tsc --noEmit     # 型別檢查
 npm run build        # 正式建置
