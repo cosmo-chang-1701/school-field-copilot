@@ -24,6 +24,7 @@ import unicodedata  # noqa: E402
 from collections.abc import Iterator  # noqa: E402
 from contextlib import contextmanager  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
+from importlib.metadata import version  # noqa: E402
 
 from app import config, db  # noqa: E402
 from app.models import AnswerResult  # noqa: E402
@@ -360,6 +361,12 @@ def render_report(report: EvalReport) -> str:
         "",
         f"重排序模型 `{config.RERANK_MODEL}` 首次執行時會下載到模型快取目錄"
         "（可用 `FIELD_COPILOT_MODEL_DIR` 指定）。",
+        "",
+        "## 執行環境",
+        "",
+        f"- 模型 revision：`{config.RERANK_REVISION or '未固定'}`",
+        f"- fastembed：{version('fastembed')}",
+        f"- onnxruntime：{version('onnxruntime')}",
         "",
         "## 門檻值與校準方式",
         "",

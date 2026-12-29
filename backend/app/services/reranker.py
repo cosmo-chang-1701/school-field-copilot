@@ -5,10 +5,13 @@
 實作里程碑：M1
 """
 
+import contextlib
+import json
 import logging
 import math
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import lru_cache
@@ -92,7 +95,227 @@ def _create_model(name: str, cache_dir: Path):
     # 延遲匯入：匯入本模組時不載入推論套件與模型。
     from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-    return TextCrossEncoder(model_name=name, cache_dir=str(cache_dir))
+    options = {}
+    if config.RERANK_REVISION:
+        options["specific_model_path"] = str(
+            _pinned_snapshot(
+                TextCrossEncoder.list_supported_models(),
+                name,
+                cache_dir,
+                config.RERANK_REVISION,
+            )
+        )
+    return TextCrossEncoder(model_name=name, cache_dir=str(cache_dir), **options)
+
+
+# 下載指定版本時一併取得、但缺少時不影響載入判定的檔案（repo 中不一定存在）。
+_OPTIONAL_FILES = (
+    "config.json",
+    "special_tokens_map.json",
+    "preprocessor_config.json",
+)
+# 下載最多嘗試次數；兩次嘗試之間等待 3、9 秒。
+_DOWNLOAD_ATTEMPTS = 3
+
+
+def _find_model(supported: list[dict], name: str) -> dict | None:
+    """fastembed 支援清單中的模型描述；不支援時回傳 None。"""
+    return next((m for m in supported if m["model"].lower() == name.lower()), None)
+
+
+def _required_files(model: dict) -> list[str]:
+    """載入模型不可缺少的檔案。"""
+    return [
+        model["model_file"],
+        *model.get("additional_files", []),
+        "tokenizer.json",
+        "tokenizer_config.json",
+    ]
+
+
+def _repo_dir(model: dict, cache_dir: Path) -> Path:
+    """此模型在快取中的 repo 目錄。"""
+    from huggingface_hub.file_download import repo_folder_name
+
+    repo_id = model["sources"]["hf"]
+    return cache_dir / repo_folder_name(repo_id=repo_id, repo_type="model")
+
+
+def _commit(repo_dir: Path, revision: str) -> str:
+    """revision 為分支或標籤時，以快取的 refs 換成 commit。"""
+    try:
+        return (repo_dir / "refs" / revision).read_text(encoding="utf-8").strip()
+    except OSError:
+        return revision
+
+
+def _sizes_file(repo_dir: Path, commit: str) -> Path:
+    """本程式下載後記錄檔案大小的位置。"""
+    return repo_dir / "field_copilot_sizes" / f"{commit}.json"
+
+
+def _read_json(path: Path) -> dict:
+    """讀取快取中的中繼資料；不存在或無法解析時視為空白。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _recorded_sizes(repo_dir: Path, commit: str) -> dict[str, int]:
+    """快取中記錄的檔案大小，後面的來源優先。
+
+    依序為 fastembed 的 files_metadata.json、huggingface_hub 的檔案清單、本程式的紀錄。
+    """
+    sizes: dict[str, int] = {}
+    prefix = f"snapshots/{commit}/"
+    for name, meta in _read_json(repo_dir / "files_metadata.json").items():
+        if name.startswith(prefix):
+            sizes[name.removeprefix(prefix)] = meta["size"]
+    tree = _read_json(repo_dir / "trees" / f"{commit}.json")
+    for name, meta in tree.get("files", {}).items():
+        sizes[name] = meta.get("lfs_size") or meta["size"]
+    sizes.update(_read_json(_sizes_file(repo_dir, commit)))
+    return sizes
+
+
+def _is_complete(model: dict, cache_dir: Path, revision: str) -> bool:
+    """指定版本的快取是否完整：必要檔案都在，且大小與紀錄相符（不連網）。"""
+    repo_dir = _repo_dir(model, cache_dir)
+    commit = _commit(repo_dir, revision)
+    sizes = _recorded_sizes(repo_dir, commit)
+    required = _required_files(model)
+    for name in (*required, *_OPTIONAL_FILES):
+        path = repo_dir / "snapshots" / commit / name
+        if not path.is_file():
+            if name in required or name in sizes:
+                return False
+        elif name in sizes and path.stat().st_size != sizes[name]:
+            return False
+    return True
+
+
+def _fetch_files(model: dict, cache_dir: Path, revision: str) -> None:
+    """逐檔下載；大小不符的既有檔案強制重新下載。
+
+    不用 snapshot_download：它列出檔案清單的請求沒有逾時。每個檔案下載前先以
+    有逾時的請求取得大小，連線被接受卻不回應時會失敗而不是一直等。
+    """
+    from huggingface_hub import (
+        constants,
+        get_hf_file_metadata,
+        hf_hub_download,
+        hf_hub_url,
+    )
+    from huggingface_hub.errors import RemoteEntryNotFoundError
+
+    # Xet 傳輸在儲存端不回應時不會逾時，改用有讀取逾時的一般 HTTP 下載。
+    constants.HF_HUB_DISABLE_XET = True
+    repo_id = model["sources"]["hf"]
+    required = _required_files(model)
+    sizes: dict[str, int] = {}
+    commit = revision
+    # 權重最後下載：中途中斷時必要檔案一定不齊，下次會繼續下載。
+    for name in (*_OPTIONAL_FILES, *reversed(required)):
+        try:
+            meta = get_hf_file_metadata(
+                hf_hub_url(repo_id, name, revision=revision),
+                timeout=constants.HF_HUB_ETAG_TIMEOUT,
+            )
+        except RemoteEntryNotFoundError:
+            if name in required:
+                raise
+            continue
+        commit = meta.commit_hash or commit
+        for force in (False, True):
+            path = Path(
+                hf_hub_download(
+                    repo_id,
+                    name,
+                    revision=revision,
+                    cache_dir=str(cache_dir),
+                    force_download=force,
+                )
+            )
+            if meta.size is None or path.stat().st_size == meta.size:
+                break
+        else:
+            raise ValueError(f"下載的 {name} 大小不符")
+        if meta.size is not None:
+            sizes[name] = meta.size
+
+    target = _sizes_file(_repo_dir(model, cache_dir), commit)
+    # 唯讀快取寫不進紀錄時，只是少了下次的大小比對。
+    with contextlib.suppress(OSError):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(json.dumps(sizes), encoding="utf-8")
+        temporary.replace(target)
+
+
+def _download(model: dict, cache_dir: Path, revision: str) -> None:
+    """下載指定版本，暫時性錯誤重試；離線或遠端沒有該版本時立即失敗。"""
+    from huggingface_hub import constants
+    from huggingface_hub.errors import (
+        EntryNotFoundError,
+        RepositoryNotFoundError,
+        RevisionNotFoundError,
+    )
+
+    permanent = (EntryNotFoundError, RepositoryNotFoundError, RevisionNotFoundError)
+    for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+        try:
+            _fetch_files(model, cache_dir, revision)
+            return
+        except Exception as exc:
+            if (
+                attempt == _DOWNLOAD_ATTEMPTS
+                or constants.is_offline_mode()
+                or isinstance(exc, permanent)
+            ):
+                raise
+            logger.warning(
+                "模型下載失敗（第 %d 次），稍後重試：%s", attempt, type(exc).__name__
+            )
+            time.sleep(3**attempt)
+
+
+def _pinned_snapshot(
+    supported: list[dict], name: str, cache_dir: Path, revision: str
+) -> Path:
+    """回傳指定 revision 的模型目錄；快取完整時不連網，否則下載或修復。
+
+    fastembed 不接受 revision，因此自行取得檔案，再以 specific_model_path 交給它。
+    """
+    from fastembed.common.onnx_external_data import link_external_data
+
+    model = _find_model(supported, name)
+    if model is None:
+        raise ValueError(f"fastembed 不支援重排序模型 {name}")
+    if not _is_complete(model, cache_dir, revision):
+        _download(model, cache_dir, revision)
+        if not _is_complete(model, cache_dir, revision):
+            raise ValueError(f"重排序模型檔案不完整（revision {revision}）")
+    repo_dir = _repo_dir(model, cache_dir)
+    path = repo_dir / "snapshots" / _commit(repo_dir, revision)
+    # 有外部權重檔的模型需要這一步；唯讀快取失敗時留給載入階段回報。
+    with contextlib.suppress(OSError):
+        link_external_data(path, model["model_file"], model.get("additional_files", []))
+    return path
+
+
+def is_cached() -> bool:
+    """模型快取中是否已有目前設定版本的完整檔案（不連網、不載入）。"""
+    from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+    model = _find_model(TextCrossEncoder.list_supported_models(), config.RERANK_MODEL)
+    if model is None:
+        return False
+    if config.RERANK_REVISION:
+        return _is_complete(model, config.MODEL_CACHE_DIR, config.RERANK_REVISION)
+    snapshots = _repo_dir(model, config.MODEL_CACHE_DIR) / "snapshots"
+    return any(snapshots.glob("*/**/*.onnx"))
 
 
 def _load_model(name: str, cache_dir: Path, *, timeout: float | None = None):

@@ -58,6 +58,22 @@ docker compose --profile tools down
 
 模型 `BAAI/bge-reranker-base`（MIT 授權）約 1.1 GB，不含在映像內。略過上面的下載步驟時，會在首次需要模型時才下載：提問、建立草稿，或透過 MCP 搜尋知識庫、建立草稿。
 
+程式固定下載 Hugging Face 上的 commit `2cfc18c9415c912f9d8155881c133215df768a70`（見 `backend/app/config.py`），快取中已有這個版本時不重複下載。環境變數 `RERANK_REVISION` 可改用其他版本（請填完整的 commit SHA）。以 `RERANK_MODEL` 改用其他模型而未指定 `RERANK_REVISION` 時不固定版本，由 fastembed 下載當時的最新版。換模型或版本後，門檻與評估結果不再適用，須重新校準與評估。
+
+固定版本時，快取中缺檔或檔案大小不符會重新下載；下載失敗最多嘗試三次。為了讓下載有逾時，不使用 Hugging Face 的 Xet 傳輸。
+
+`docker-compose.yml` 不轉傳 `RERANK_MODEL`、`RERANK_REVISION`，只寫在 `.env` 不會生效。Docker 下要改，請在 `docker-compose.override.yml` 同時設定 `api` 與 `mcp`，之後重新執行 `docker compose up -d` 與下載指令：
+
+```yaml
+services:
+  api:
+    environment:
+      RERANK_REVISION: 完整的 commit SHA
+  mcp:
+    environment:
+      RERANK_REVISION: 完整的 commit SHA
+```
+
 下載完成後存放於 `model-cache` volume，之後離線可用。下載期間瀏覽器若先逾時，稍後重試即可。
 
 忙碌時的行為由兩個後端環境變數控制。知識庫愈大，每個請求處理愈久，503 會增加：
@@ -135,10 +151,11 @@ MCP client 設定範例（路徑換成實際的專案位置）：
 需要 Python 3.12 以上。以下指令在專案根目錄執行。
 
 ```bash
-# 安裝
+# 安裝（依鎖定檔安裝固定版本並核對雜湊）
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e "backend[dev]"
+pip install --require-hashes -r backend/requirements-dev.lock
+pip install --no-deps -e backend
 
 # 寫入種子資料（可重複執行）
 python -m app.seed
@@ -156,6 +173,29 @@ pytest backend/tests
 首次執行檢索（例如跑評估）需下載約 1.1 GB 的重排序模型 `BAAI/bge-reranker-base`（MIT 授權），之後離線可用，不需任何 API Key。模型預設存放於 `backend/data/models`，可用環境變數 `FIELD_COPILOT_MODEL_DIR` 指定位置。模型尚未下載時，需要模型的測試會略過。
 
 實測結果與限制見 [評估報告](backend/eval/results.md)。
+
+### 版本鎖定與更新
+
+| 項目 | 固定方式 |
+|---|---|
+| Python 套件 | `backend/requirements.lock`（映像）與 `backend/requirements-dev.lock`（開發與 CI），含雜湊 |
+| 前端套件 | `frontend/package-lock.json` |
+| 基底映像 | 兩個 `Dockerfile` 的 `FROM` 使用 `tag@sha256`（多架構 index digest） |
+| GitHub Actions | `uses` 使用完整 commit SHA，後方註解版本 |
+| 重排序模型 | `backend/app/config.py` 的 `DEFAULT_RERANK_REVISION` |
+
+安裝本專案本身時（`pip install --no-deps -e backend`），pip 會另外下載建置工具 `setuptools`；版本固定在 `backend/pyproject.toml`，但不核對雜湊。
+
+固定版本不會自動取得安全修正，需定期更新。修改 `backend/pyproject.toml` 的依賴後，以 [uv](https://docs.astral.sh/uv/) 重新產生兩個鎖定檔（順序不可對調，執行期版本跟隨開發版）：
+
+```bash
+uv pip compile backend/pyproject.toml --extra dev --universal --python-version 3.12 --generate-hashes -o backend/requirements-dev.lock
+uv pip compile backend/pyproject.toml -c backend/requirements-dev.lock --universal --python-version 3.12 --generate-hashes -o backend/requirements.lock
+```
+
+既有版本會保留。要升級時，在第一個指令加 `--upgrade`（全部）或 `--upgrade-package 套件名稱`，再執行第二個指令。更新後請執行測試、評估與 `docker compose build`。
+
+基底映像的新 digest 以 `docker buildx imagetools inspect <image>:<tag>` 查詢（取最上層的 `Digest`）；Actions 的 SHA 以 `gh api repos/<owner>/<repo>/commits/<版本 tag> --jq .sha` 查詢。
 
 ### HTTP API
 

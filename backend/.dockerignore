@@ -1,6 +1,6 @@
 # 允許清單：先排除全部，再放行建置所需檔案。
 *
-!pyproject.toml
+!requirements.lock
 !app
 !app/**
 !mcp_server

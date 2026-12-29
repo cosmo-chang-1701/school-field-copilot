@@ -10,6 +10,12 @@ python backend/eval/run_eval.py
 
 重排序模型 `BAAI/bge-reranker-base` 首次執行時會下載到模型快取目錄（可用 `FIELD_COPILOT_MODEL_DIR` 指定）。
 
+## 執行環境
+
+- 模型 revision：`2cfc18c9415c912f9d8155881c133215df768a70`
+- fastembed：0.10.0
+- onnxruntime：1.32.0
+
 ## 門檻值與校準方式
 
 - `RETRIEVAL_MIN_SCORE`：0.724

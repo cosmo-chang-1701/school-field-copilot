@@ -13,17 +13,12 @@ sys.path.insert(0, str(EVAL_DIR))
 import run_eval  # noqa: E402
 
 from app import config  # noqa: E402
+from app.services.reranker import is_cached  # noqa: E402
 from app.services.retriever import Chunk, SearchHit  # noqa: E402
 
 
-def _model_cached() -> bool:
-    """模型快取目錄中是否已有重排序模型的權重。"""
-    repo = "models--" + config.RERANK_MODEL.replace("/", "--")
-    return any((config.MODEL_CACHE_DIR / repo / "snapshots").glob("*/**/*.onnx"))
-
-
 needs_model = pytest.mark.skipif(
-    not _model_cached(),
+    not is_cached(),
     reason="模型快取中沒有重排序模型；先執行 run_eval.py 下載，"
     "或以 FIELD_COPILOT_MODEL_DIR 指定快取目錄",
 )
