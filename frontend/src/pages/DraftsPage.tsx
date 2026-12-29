@@ -17,15 +17,27 @@ export function DraftsPage({ role, onDirtyChange }: PageProps) {
     () => api.listDrafts(role, status || undefined),
     `drafts:${status}`,
   );
+  // 選取或建立草稿時遞增，草稿內容據此移焦到標題。
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [createdId, setCreatedId] = useState<number | null>(null);
   const dirtyRef = useRef(false);
+  const formDirtyRef = useRef(false);
   // 每次編輯加一，用來辨認建立草稿的等待期間是否又改過內容。
   const revisionRef = useRef(0);
   const createRevisionRef = useRef(0);
 
+  // 建立表單在切換草稿時不會清空，只在離開頁面時提醒。
   const reportDirty = useCallback(
     (dirty: boolean) => {
       dirtyRef.current = dirty;
-      onDirtyChange(dirty);
+      onDirtyChange(dirty || formDirtyRef.current);
+    },
+    [onDirtyChange],
+  );
+  const reportFormDirty = useCallback(
+    (dirty: boolean) => {
+      formDirtyRef.current = dirty;
+      onDirtyChange(dirty || dirtyRef.current);
     },
     [onDirtyChange],
   );
@@ -38,7 +50,12 @@ export function DraftsPage({ role, onDirtyChange }: PageProps) {
   }
 
   function select(id: number) {
-    if (id !== selectedId && canLeaveDraft()) setSelectedId(id);
+    if (id !== selectedId) {
+      if (!canLeaveDraft()) return;
+      setSelectedId(id);
+      setCreatedId(null);
+    }
+    setFocusRequest((value) => value + 1);
   }
 
   function beforeCreate() {
@@ -52,16 +69,24 @@ export function DraftsPage({ role, onDirtyChange }: PageProps) {
     list.reload();
     // 等待期間又有新修改時再問一次；拒絕則留在原草稿。
     if (revisionRef.current !== createRevisionRef.current && !canLeaveDraft()) {
-      return;
+      return false;
     }
     setSelectedId(draft.id);
+    setCreatedId(draft.id);
+    setFocusRequest((value) => value + 1);
+    return true;
   }
 
   return (
     <div>
       <h2>文件草稿</h2>
       <div className="drafts-layout">
-        <CreateForm role={role} beforeCreate={beforeCreate} onCreated={created} />
+        <CreateForm
+          role={role}
+          beforeCreate={beforeCreate}
+          onCreated={created}
+          onDirtyChange={reportFormDirty}
+        />
         <DraftList
           drafts={list.data}
           error={list.error}
@@ -82,6 +107,8 @@ export function DraftsPage({ role, onDirtyChange }: PageProps) {
           key={selectedId}
           id={selectedId}
           role={role}
+          focusRequest={focusRequest}
+          justCreated={selectedId === createdId}
           onDirtyChange={reportDirty}
           onEdit={countEdit}
           onChanged={list.reload}

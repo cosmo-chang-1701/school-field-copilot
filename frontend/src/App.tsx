@@ -7,6 +7,8 @@ import {
   useState,
 } from "react";
 import type { Role } from "./api/types";
+import { AnnouncerProvider } from "./components/Announcer";
+import { useHashPage } from "./hooks/useHashPage";
 import { ROLE_LABELS } from "./labels";
 import type { PageProps } from "./pageProps";
 import { AskPage } from "./pages/AskPage";
@@ -26,31 +28,81 @@ const PAGES: { id: PageId; label: string; Component: ComponentType<PageProps> }[
     { id: "kb", label: "知識庫管理", Component: KnowledgeBasePage },
   ];
 
+const PAGE_IDS = PAGES.map((item) => item.id);
+const SITE_TITLE = "校園現場陪跑助理 Field Copilot";
+const ROLE_STORAGE = "field-copilot-role";
+
+/** sessionStorage 可能被停用或已滿，讀寫失敗只影響重新整理後的角色。 */
+function storedRole(): Role {
+  try {
+    const value = window.sessionStorage.getItem(ROLE_STORAGE);
+    if (value !== null && Object.keys(ROLE_LABELS).includes(value)) {
+      return value as Role;
+    }
+  } catch {
+    // 沿用預設角色。
+  }
+  return "teacher";
+}
+
 const LEAVE_MESSAGE = "此頁有尚未儲存的內容，確定要離開嗎？";
 
+function ignoreDirty() {}
+
 export function App() {
-  const [role, setRole] = useState<Role>("teacher");
-  // visit 每換一次頁面加一，用來忽略已離開頁面遲到的 dirty 回報。
-  const [page, setPage] = useState<{ id: PageId; visit: number }>({
-    id: "overview",
-    visit: 0,
-  });
+  const [role, setRole] = useState<Role>(storedRole);
   const [dirty, setDirty] = useState(false);
   const dirtyRef = useRef(false);
   const visitRef = useRef(0);
-  const { Component } = PAGES.find((item) => item.id === page.id)!;
+  const mainRef = useRef<HTMLElement>(null);
 
   const reportDirty = useCallback((value: boolean) => {
     dirtyRef.current = value;
     setDirty(value);
   }, []);
+  const canLeave = useCallback(
+    () => !dirtyRef.current || window.confirm(LEAVE_MESSAGE),
+    [],
+  );
+  const leave = useCallback(() => {
+    reportDirty(false);
+    visitRef.current += 1;
+  }, [reportDirty]);
 
+  const { page, goTo } = useHashPage(PAGE_IDS, "overview", canLeave, leave);
+  const { label, Component } = PAGES.find((item) => item.id === page.id)!;
+
+  // 忽略已離開頁面遲到的 dirty 回報。
   const onDirtyChange = useMemo(
     () => (value: boolean) => {
       if (page.visit === visitRef.current) reportDirty(value);
     },
     [page.visit, reportDirty],
   );
+
+  useEffect(() => {
+    document.title = `${label}｜${SITE_TITLE}`;
+  }, [label]);
+
+  // 上一頁／下一頁移除了原本的焦點元素時，把焦點放回主要內容。
+  useEffect(() => {
+    const focused = document.activeElement;
+    // 焦點留在已隱藏的提問頁內，等同遺失。
+    if (
+      page.visit > 0 &&
+      (focused === document.body || focused?.closest("[hidden]"))
+    ) {
+      mainRef.current?.focus({ preventScroll: true });
+    }
+  }, [page.visit]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(ROLE_STORAGE, role);
+    } catch {
+      // 無法儲存時仍可正常使用。
+    }
+  }, [role]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -62,16 +114,8 @@ export function App() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  function goTo(id: PageId) {
-    if (id === page.id) return;
-    if (dirtyRef.current && !window.confirm(LEAVE_MESSAGE)) return;
-    reportDirty(false);
-    visitRef.current += 1;
-    setPage({ id, visit: visitRef.current });
-  }
-
   return (
-    <>
+    <AnnouncerProvider>
       <header>
         <p className="notice">開源 demo｜虛構情境與合成資料</p>
         <h1>校園現場陪跑助理 Field Copilot</h1>
@@ -106,9 +150,19 @@ export function App() {
           ))}
         </nav>
       </header>
-      <main>
-        <Component role={role} onDirtyChange={onDirtyChange} />
+      <main ref={mainRef} tabIndex={-1}>
+        {/* 提問頁保持掛載，切頁後問題、回答與等待中的回應都還在。 */}
+        <div hidden={page.id !== "ask"}>
+          <AskPage
+            role={role}
+            onDirtyChange={ignoreDirty}
+            active={page.id === "ask"}
+          />
+        </div>
+        {page.id !== "ask" && (
+          <Component role={role} onDirtyChange={onDirtyChange} />
+        )}
       </main>
-    </>
+    </AnnouncerProvider>
   );
 }

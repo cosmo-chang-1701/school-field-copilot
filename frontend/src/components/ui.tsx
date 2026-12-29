@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ApiError } from "../api/client";
 import { charCount } from "../format";
+import { useAnnouncement } from "./Announcer";
 
 const TONE_SYMBOLS = {
   neutral: "○",
@@ -27,13 +28,31 @@ export function StatusBadge({
 export function ErrorNotice({
   error,
   onRetry,
+  ref,
+  title,
 }: {
   error: unknown;
   onRetry?: () => void;
+  /** 傳入時由呼叫端移焦到此區塊，不再另以 alert 播報。 */
+  ref?: Ref<HTMLDivElement>;
+  title?: string;
 }) {
   if (error === null || error === undefined) return null;
+
+  function retry() {
+    // 按鈕會隨重新載入消失，先把焦點移到主要內容。
+    document.querySelector("main")?.focus({ preventScroll: true });
+    onRetry?.();
+  }
+
   return (
-    <div className="error-notice" role="alert">
+    <div
+      className="error-notice"
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      role={ref ? undefined : "alert"}
+    >
+      {title && <h3>{title}</h3>}
       <p>
         <strong>錯誤：</strong>
         {error instanceof ApiError
@@ -41,7 +60,7 @@ export function ErrorNotice({
           : "發生未預期的錯誤，請稍後再試。"}
       </p>
       {onRetry && (
-        <button type="button" onClick={onRetry}>
+        <button type="button" onClick={retry}>
           重新載入
         </button>
       )}
@@ -49,9 +68,21 @@ export function ErrorNotice({
   );
 }
 
-export function Loading({ children = "載入中…" }: { children?: ReactNode }) {
+export function Loading({ children = "載入中…" }: { children?: string }) {
+  useAnnouncement(children, true);
+  return <p className="loading">{children}</p>;
+}
+
+/** 操作按鈕停用或消失時承接焦點的狀態訊息；常駐於畫面，只更新文字。 */
+export function StatusLine({
+  children,
+  ref,
+}: {
+  children?: ReactNode;
+  ref?: Ref<HTMLParagraphElement>;
+}) {
   return (
-    <p className="loading" role="status">
+    <p className="status-line" ref={ref} tabIndex={-1}>
       {children}
     </p>
   );

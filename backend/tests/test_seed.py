@@ -120,6 +120,39 @@ def test_seed_timestamps_are_relative_to_today(conn: sqlite3.Connection) -> None
         assert latest < TODAY.isoformat()
 
 
+def test_seed_draft_dates(conn: sqlite3.Connection) -> None:
+    """紀錄與週報的日期在過去，通知的活動日期在未來。"""
+    seed(conn, today=TODAY)
+
+    for draft in conn.execute("SELECT * FROM drafts"):
+        day = date.fromisoformat(json.loads(draft["input_payload_json"])["date"])
+        assert f"日期：{day.isoformat()}" in draft["content"]
+        if draft["draft_type"] == "parent_notice":
+            assert day > TODAY
+        else:
+            assert day < TODAY
+
+
+def test_seed_audit_logs_start_with_create(conn: sqlite3.Connection) -> None:
+    """每份草稿的稽核紀錄以 create 開頭，時間遞增且符合草稿時間。"""
+    seed(conn, today=TODAY)
+
+    drafts = conn.execute("SELECT * FROM drafts").fetchall()
+    assert drafts
+    for draft in drafts:
+        rows = conn.execute(
+            "SELECT action, actor_role, created_at FROM audit_log"
+            " WHERE entity_type = 'draft' AND entity_id = ? ORDER BY id",
+            (draft["id"],),
+        ).fetchall()
+        times = [row["created_at"] for row in rows]
+        assert rows[0]["action"] == "create"
+        assert rows[0]["actor_role"] == draft["created_by_role"]
+        assert [row["action"] for row in rows].count("create") == 1
+        assert times == sorted(set(times))
+        assert (times[0], times[-1]) == (draft["created_at"], draft["updated_at"])
+
+
 def test_glossary_replacements_do_not_cascade() -> None:
     """來源詞不出現在任何目標詞中，避免已正確的用詞再被替換。"""
     assert not [

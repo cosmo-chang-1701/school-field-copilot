@@ -1,7 +1,9 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../api/client";
 import type { Role } from "../../api/types";
-import { CharCount, ErrorNotice } from "../../components/ui";
+import { useAnnouncement } from "../../components/Announcer";
+import { CharCount, ErrorNotice, StatusLine } from "../../components/ui";
+import { useReveal } from "../../components/useReveal";
 import { charCount } from "../../format";
 import { useAction } from "../../hooks";
 
@@ -54,6 +56,9 @@ export function NewDocument({ role, canEdit, onCreated, onDirtyChange }: Props) 
   const uploading = useAction();
   const pasting = useAction();
   const busy = uploading.busy || pasting.busy;
+  const [uploadStatusRef, revealUpload] = useReveal<HTMLParagraphElement>();
+  const [pasteStatusRef, revealPaste] = useReveal<HTMLParagraphElement>();
+  useAnnouncement(added ? `已新增：${added.title}` : "");
 
   const dirty =
     file !== null ||
@@ -83,6 +88,7 @@ export function NewDocument({ role, canEdit, onCreated, onDirtyChange }: Props) 
 
   function submitUpload(event: FormEvent) {
     event.preventDefault();
+    revealUpload();
     void uploading.run(async () => {
       setAdded(null);
       if (!file) throw invalid("請先選擇檔案。");
@@ -109,6 +115,7 @@ export function NewDocument({ role, canEdit, onCreated, onDirtyChange }: Props) 
 
   function submitPaste(event: FormEvent) {
     event.preventDefault();
+    revealPaste();
     void pasting.run(async () => {
       setAdded(null);
       if (!paste.title.trim()) throw invalid("請填寫文件標題。");
@@ -199,10 +206,14 @@ export function NewDocument({ role, canEdit, onCreated, onDirtyChange }: Props) 
               </span>
               <CharCount value={uploadTitle} max={TITLE_MAX} />
             </div>
+            <StatusLine ref={uploadStatusRef}>
+              {uploading.busy
+                ? "上傳中…"
+                : uploading.error !== null
+                  ? "新增失敗"
+                  : added?.form === "upload" && `已新增：${added.title}`}
+            </StatusLine>
             <ErrorNotice error={uploading.error} />
-            {added?.form === "upload" && (
-              <p role="status">已新增：{added.title}</p>
-            )}
             <div className="actions">
               <button type="submit" className="btn-primary" disabled={busy}>
                 上傳檔案
@@ -240,10 +251,14 @@ export function NewDocument({ role, canEdit, onCreated, onDirtyChange }: Props) 
                 }
               />
             </div>
+            <StatusLine ref={pasteStatusRef}>
+              {pasting.busy
+                ? "新增中…"
+                : pasting.error !== null
+                  ? "新增失敗"
+                  : added?.form === "paste" && `已新增：${added.title}`}
+            </StatusLine>
             <ErrorNotice error={pasting.error} />
-            {added?.form === "paste" && (
-              <p role="status">已新增：{added.title}</p>
-            )}
             <div className="actions">
               <button type="submit" className="btn-primary" disabled={busy}>
                 新增文件

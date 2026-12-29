@@ -7,13 +7,16 @@ import type {
   UnansweredQuestion,
   UnansweredStatus,
 } from "../../api/types";
+import { useAnnouncement } from "../../components/Announcer";
 import {
   CharCount,
   ErrorNotice,
   Loading,
   PlainText,
   StatusBadge,
+  StatusLine,
 } from "../../components/ui";
+import { useReveal } from "../../components/useReveal";
 import { charCount, formatDateTime } from "../../format";
 import { useAction, useLoad } from "../../hooks";
 import { UNANSWERED_STATUS_LABELS } from "../../labels";
@@ -43,6 +46,8 @@ export function Unanswered({ role, canEdit, documents, onDirtyChange }: Props) {
   const [updated, setUpdated] = useState(false);
   // 已被他人結案的項目重新載入後可能從清單消失，錯誤要顯示在清單之外。
   const [conflict, setConflict] = useState<ApiError | null>(null);
+  const [statusRef, revealStatus] = useReveal<HTMLParagraphElement>();
+  useAnnouncement(updated ? "已更新問題狀態" : "");
   const dataRef = useRef(data);
   useLayoutEffect(() => {
     dataRef.current = data;
@@ -70,6 +75,7 @@ export function Unanswered({ role, canEdit, documents, onDirtyChange }: Props) {
 
   function handleAlreadyClosed(item: UnansweredQuestion, cause: ApiError) {
     discardDraft(item.id);
+    revealStatus();
     setConflict(
       new ApiError(cause.status, cause.code, `「${item.query}」：${cause.message}`),
     );
@@ -78,6 +84,7 @@ export function Unanswered({ role, canEdit, documents, onDirtyChange }: Props) {
 
   function handleClosed(closed: UnansweredQuestion) {
     discardDraft(closed.id);
+    revealStatus();
     setUpdated(true);
     const current = dataRef.current;
     if (current) {
@@ -110,7 +117,9 @@ export function Unanswered({ role, canEdit, documents, onDirtyChange }: Props) {
           <option value="">全部</option>
         </select>
       </div>
-      <p role="status">{updated && "已更新問題狀態"}</p>
+      <StatusLine ref={statusRef}>
+        {updated ? "已更新問題狀態" : conflict !== null && "處理失敗"}
+      </StatusLine>
       <ErrorNotice error={conflict} />
       <ErrorNotice error={error} onRetry={reload} />
       {loading && <Loading />}
@@ -161,10 +170,13 @@ function QuestionRow({
   onAlreadyClosed: (item: UnansweredQuestion, cause: ApiError) => void;
 }) {
   const { busy, error, run } = useAction();
+  const [rowStatusRef, revealRowStatus] = useReveal<HTMLParagraphElement>();
+  const privacyId = `kb-note-privacy-${item.id}`;
   const noteId = `kb-note-${item.id}`;
   const documentId = `kb-linked-${item.id}`;
 
   function close(status: UnansweredClose["status"]) {
+    revealRowStatus();
     void run(async () => {
       const note = draft.note.trim();
       if (charCount(note) > NOTE_MAX) {
@@ -219,12 +231,16 @@ function QuestionRow({
             <label htmlFor={noteId}>處理說明</label>
             <textarea
               id={noteId}
+              aria-describedby={privacyId}
               value={draft.note}
               disabled={busy}
               onChange={(event) =>
                 onDraftChange({ ...draft, note: event.target.value })
               }
             />
+            <span id={privacyId} className="hint">
+              請勿填寫真實姓名等個資；處理說明會被記錄
+            </span>
             <CharCount value={draft.note} max={NOTE_MAX} />
           </div>
           <div className="field">
@@ -246,6 +262,9 @@ function QuestionRow({
               ))}
             </select>
           </div>
+          <StatusLine ref={rowStatusRef}>
+            {busy ? "處理中…" : error !== null && "處理失敗"}
+          </StatusLine>
           <ErrorNotice error={error} />
           <div className="actions">
             <button

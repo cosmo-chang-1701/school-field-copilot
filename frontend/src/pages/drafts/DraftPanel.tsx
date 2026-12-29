@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../api/client";
 import type { DraftDetail, Role, SavedMinutes } from "../../api/types";
-import { CharCount, ErrorNotice, Loading, PlainText } from "../../components/ui";
+import { useAnnouncement } from "../../components/Announcer";
+import {
+  CharCount,
+  ErrorNotice,
+  Loading,
+  PlainText,
+  StatusLine,
+} from "../../components/ui";
+import { focusInto, useReveal } from "../../components/useReveal";
 import { charCount, formatDateTime } from "../../format";
 import { useAction, useLoad } from "../../hooks";
 import {
@@ -35,6 +43,8 @@ type Edits = { title: string; content: string };
 type Props = {
   id: number;
   role: Role;
+  focusRequest: number;
+  justCreated: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onEdit: () => void;
   onChanged: () => void;
@@ -61,6 +71,8 @@ function download(filename: string, content: string) {
 export function DraftPanel({
   id,
   role,
+  focusRequest,
+  justCreated,
   onDirtyChange,
   onEdit,
   onChanged,
@@ -76,6 +88,25 @@ export function DraftPanel({
   const [lineText, setLineText] = useState<string | null>(null);
   const action = useAction();
   const mounted = useRef(true);
+  const [createdNotice, setCreatedNotice] = useState(
+    justCreated ? "已建立草稿" : "",
+  );
+  const [statusRef, revealStatus] = useReveal<HTMLParagraphElement>();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const loadErrorRef = useRef<HTMLDivElement>(null);
+  const focusedRef = useRef(0);
+  const loaded = data !== null;
+  useAnnouncement(createdNotice);
+  useAnnouncement(action.busy ? "" : notice);
+
+  // 每次選取只移焦一次，之後的儲存或重新載入不搶焦點。
+  useEffect(() => {
+    if (focusedRef.current === focusRequest) return;
+    const target = loaded ? titleRef.current : loadErrorRef.current;
+    if (!target) return;
+    focusedRef.current = focusRequest;
+    focusInto(target, "start");
+  }, [focusRequest, loaded, error]);
 
   useEffect(() => {
     mounted.current = true;
@@ -89,15 +120,26 @@ export function DraftPanel({
     edits !== null &&
     (edits.title !== data.title || edits.content !== data.content);
 
+  const noteDirty = data?.status === "pending_review" && note.trim() !== "";
+  const unsaved = dirty || noteDirty;
+
   useEffect(() => {
-    onDirtyChange(dirty);
+    onDirtyChange(unsaved);
     return () => onDirtyChange(false);
-  }, [dirty, onDirtyChange]);
+  }, [unsaved, onDirtyChange]);
 
   if (data === null) {
     return (
       <section aria-label="草稿內容" className="card">
-        <ErrorNotice error={error} onRetry={reload} />
+        {createdNotice && <p>{createdNotice}</p>}
+        <ErrorNotice
+          error={error}
+          ref={loadErrorRef}
+          onRetry={() => {
+            focusedRef.current = 0;
+            reload();
+          }}
+        />
         {loading && <Loading />}
       </section>
     );
@@ -141,6 +183,8 @@ export function DraftPanel({
 
   function start(work: () => Promise<void>) {
     setNotice("");
+    setCreatedNotice("");
+    revealStatus();
     void action.run(work);
   }
 
@@ -228,12 +272,16 @@ export function DraftPanel({
     }
     start(async () => {
       apply(await api.getDraft(role, id));
+      setNotice("已載入最新版本");
     });
   }
 
   return (
     <section aria-label="草稿內容" className="card">
-      <h3>{draft.title}</h3>
+      <h3 ref={titleRef} tabIndex={-1}>
+        {draft.title}
+      </h3>
+      {createdNotice && <p>{createdNotice}</p>}
       <ErrorNotice error={error} onRetry={reload} />
       <p className="drafts-meta">
         <DraftStatusBadge status={draft.status} />
@@ -347,7 +395,10 @@ export function DraftPanel({
               value={note}
               disabled={!actions.review}
               readOnly={busy}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => {
+                onEdit();
+                setNote(event.target.value);
+              }}
             />
             <CharCount value={note} max={NOTE_MAX} />
           </div>
@@ -396,6 +447,14 @@ export function DraftPanel({
         </div>
       )}
 
+      <StatusLine ref={statusRef}>
+        {busy ? "處理中…" : action.error !== null ? "操作失敗" : notice}
+      </StatusLine>
+      <ErrorNotice
+        error={action.error}
+        onRetry={conflict ? discardAndReload : undefined}
+      />
+
       <h3>匯出</h3>
       {draft.status !== "exported" && (
         <div className="field">
@@ -440,12 +499,6 @@ export function DraftPanel({
         </p>
       )}
 
-      {busy && <Loading>處理中…</Loading>}
-      {notice && <p role="status">{notice}</p>}
-      <ErrorNotice
-        error={action.error}
-        onRetry={conflict ? discardAndReload : undefined}
-      />
       {lineText !== null && (
         <div className="field">
           <label htmlFor="draft-line">LINE 純文字</label>
