@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type Ref, useState } from "react";
 import type { AnswerResult, Citation, Role } from "../../api/types";
 import { PlainText, StatusBadge } from "../../components/ui";
 import { CONFIDENCE_LABELS } from "../../labels";
@@ -13,9 +13,11 @@ const CONFIDENCE_TONES = {
 export function Answer({
   result,
   role,
+  headingRef,
 }: {
   result: AnswerResult;
   role: Role;
+  headingRef: Ref<HTMLHeadingElement>;
 }) {
   // 鍵為「句序:引文 id」，同一引文出現在不同句子時各自展開。
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -30,6 +32,9 @@ export function Answer({
 
   return (
     <section className="card" aria-label="回答">
+      <h3 ref={headingRef} tabIndex={-1}>
+        回答
+      </h3>
       <p>
         <strong>問題：</strong>
         {result.query}

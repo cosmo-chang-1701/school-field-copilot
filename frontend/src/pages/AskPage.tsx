@@ -1,7 +1,9 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { AnswerResult } from "../api/types";
-import { CharCount, ErrorNotice, Loading } from "../components/ui";
+import { useAnnounce } from "../components/Announcer";
+import { CharCount, ErrorNotice, StatusLine } from "../components/ui";
+import { useReveal } from "../components/useReveal";
 import { charCount } from "../format";
 import { useAction } from "../hooks";
 import type { PageProps } from "../pageProps";
@@ -16,21 +18,41 @@ const EXAMPLES = [
   { query: "早上的導護輪值是怎麼排的？", note: "知識庫沒有答案的示範" },
 ];
 
-export function AskPage({ role }: PageProps) {
+export function AskPage({ role, active = true }: PageProps) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<AnswerResult | null>(null);
   // 每次提問遞增，讓引文展開與回饋狀態隨新回答重置。
   const [round, setRound] = useState(0);
   const { busy, error, run } = useAction();
+  const announce = useAnnounce();
+  const [statusRef, revealStatus] = useReveal<HTMLParagraphElement>();
+  const [headingRef, revealAnswer] = useReveal<HTMLHeadingElement>("start");
+  const [errorRef, revealError] = useReveal<HTMLDivElement>();
+  const activeRef = useRef(active);
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  useEffect(() => {
+    if (error === null) return;
+    // 使用者已切到別頁時不搶焦點，只播報。
+    if (activeRef.current) revealError();
+    else announce("問知識庫：提問失敗");
+  }, [error, revealError, announce]);
 
   const canSubmit =
     !busy && query.trim() !== "" && charCount(query) <= MAX_CHARS;
 
   function ask(text: string) {
+    revealStatus();
     void run(async () => {
       setResult(null);
       setRound((value) => value + 1);
-      setResult(await api.askQuestion(role, text.trim()));
+      const answer = await api.askQuestion(role, text.trim());
+      setResult(answer);
+      const message = answer.refused ? "找不到依據，已拒答" : "已取得回答";
+      announce(activeRef.current ? message : `問知識庫：${message}`);
+      if (activeRef.current) revealAnswer();
     });
   }
 
@@ -47,11 +69,14 @@ export function AskPage({ role }: PageProps) {
           <label htmlFor="ask-query">輸入問題</label>
           <textarea
             id="ask-query"
-            aria-describedby="ask-query-count"
+            aria-describedby="ask-query-privacy ask-query-count"
             value={query}
             disabled={busy}
             onChange={(event) => setQuery(event.target.value)}
           />
+          <span id="ask-query-privacy" className="hint">
+            請勿輸入真實姓名等個資；提問會被記錄
+          </span>
           <CharCount id="ask-query-count" value={query} max={MAX_CHARS} />
         </div>
         <div className="actions">
@@ -59,6 +84,12 @@ export function AskPage({ role }: PageProps) {
             提問
           </button>
         </div>
+        <StatusLine ref={statusRef}>
+          {busy
+            ? "正在查詢知識庫…首次使用需下載模型，可能要等幾分鐘"
+            : error !== null && "提問失敗"}
+        </StatusLine>
+        <ErrorNotice error={error} ref={errorRef} />
       </form>
 
       <h3>範例問題</h3>
@@ -80,15 +111,14 @@ export function AskPage({ role }: PageProps) {
         ))}
       </ul>
 
-      {busy && (
-        <Loading>正在查詢知識庫…首次使用需下載模型，可能要等幾分鐘</Loading>
+      {result && (
+        <Answer
+          key={round}
+          result={result}
+          role={role}
+          headingRef={headingRef}
+        />
       )}
-      <ErrorNotice error={error} />
-      {/* 常駐於 DOM，內容變動時螢幕報讀器才會播報。 */}
-      <p className="ask-sr-only" role="status">
-        {result && "已取得回答"}
-      </p>
-      {result && <Answer key={round} result={result} role={role} />}
     </section>
   );
 }

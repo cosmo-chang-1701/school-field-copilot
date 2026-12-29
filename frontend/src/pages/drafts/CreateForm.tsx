@@ -1,7 +1,9 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { DraftDetail, DraftType, Role } from "../../api/types";
-import { CharCount, ErrorNotice, Loading } from "../../components/ui";
+import { useAnnouncement } from "../../components/Announcer";
+import { CharCount, ErrorNotice, StatusLine } from "../../components/ui";
+import { useReveal } from "../../components/useReveal";
 import { charCount } from "../../format";
 import { useAction } from "../../hooks";
 import { DRAFT_TYPE_LABELS, RISK_LABELS } from "../../labels";
@@ -38,15 +40,27 @@ export function CreateForm({
   role,
   beforeCreate,
   onCreated,
+  onDirtyChange,
 }: {
   role: Role;
   beforeCreate: () => boolean;
-  onCreated: (draft: DraftDetail) => void;
+  /** 回傳是否已切換到新草稿。 */
+  onCreated: (draft: DraftDetail) => boolean;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [draftType, setDraftType] = useState<DraftType>("parent_notice");
   const [values, setValues] = useState(EMPTY);
   const [checked, setChecked] = useState(false);
   const { busy, error, run } = useAction();
+  const [notice, setNotice] = useState("");
+  const [statusRef, revealStatus] = useReveal<HTMLParagraphElement>();
+  useAnnouncement(notice);
+
+  const dirty = Object.values(values).some((value) => value !== "");
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
 
   const points = parsePoints(values.points);
   const problems: string[] = [];
@@ -69,6 +83,7 @@ export function CreateForm({
   });
 
   function set(name: keyof typeof EMPTY, value: string) {
+    setNotice("");
     setValues((previous) => ({ ...previous, [name]: value }));
   }
 
@@ -76,6 +91,8 @@ export function CreateForm({
     event.preventDefault();
     setChecked(true);
     if (busy || problems.length > 0 || !beforeCreate()) return;
+    setNotice("");
+    revealStatus();
     void run(async () => {
       const draft = await api.createDraft(role, {
         draft_type: draftType,
@@ -88,7 +105,8 @@ export function CreateForm({
       });
       setValues(EMPTY);
       setChecked(false);
-      onCreated(draft);
+      // 切換時由草稿內容區顯示訊息；留在原草稿時顯示在這裡。
+      if (!onCreated(draft)) setNotice("已建立草稿");
     });
   }
 
@@ -157,14 +175,18 @@ export function CreateForm({
         </div>
       )}
       <ErrorNotice error={error} />
-      {busy && (
-        <Loading>建立中…首次使用需下載模型，可能需要數分鐘，請稍候。</Loading>
-      )}
       <div className="actions">
         <button type="submit" className="btn-primary" disabled={busy}>
           建立草稿
         </button>
       </div>
+      <StatusLine ref={statusRef}>
+        {busy
+          ? "建立中…首次使用需下載模型，可能需要數分鐘，請稍候。"
+          : error !== null
+            ? "建立失敗"
+            : notice}
+      </StatusLine>
     </form>
   );
 }

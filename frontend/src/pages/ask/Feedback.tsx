@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { api, ApiError } from "../../api/client";
 import type { Rating, Role, SavedMinutes } from "../../api/types";
-import { ErrorNotice } from "../../components/ui";
+import { useAnnouncement } from "../../components/Announcer";
+import { ErrorNotice, StatusLine } from "../../components/ui";
+import { useReveal } from "../../components/useReveal";
 import { useAction } from "../../hooks";
 import { RATING_LABELS, SAVED_MINUTES_OPTIONS } from "../../labels";
 
@@ -17,12 +19,15 @@ export function Feedback({
   const [minutes, setMinutes] = useState<SavedMinutes>(5);
   const [done, setDone] = useState("");
   const { busy, error, run } = useAction();
+  const [statusRef, revealStatus] = useReveal<HTMLParagraphElement>();
+  useAnnouncement(done);
 
   const ratings: Rating[] = refused
     ? ["unhelpful", "needs_human"]
     : ["helpful", "unhelpful", "needs_human"];
 
   function send(rating: Rating) {
+    revealStatus();
     void run(async () => {
       let message = "已記錄回饋";
       try {
@@ -40,11 +45,9 @@ export function Feedback({
     });
   }
 
-  if (done) return <p role="status">{done}</p>;
-
   return (
     <div className="ask-feedback">
-      {!refused && (
+      {!done && !refused && (
         <div className="field">
           <label htmlFor="ask-minutes">自評省時（分鐘）</label>
           <select
@@ -67,18 +70,23 @@ export function Feedback({
           </span>
         </div>
       )}
-      <div className="actions">
-        {ratings.map((rating) => (
-          <button
-            key={rating}
-            type="button"
-            disabled={busy}
-            onClick={() => send(rating)}
-          >
-            {RATING_LABELS[rating]}
-          </button>
-        ))}
-      </div>
+      {!done && (
+        <div className="actions">
+          {ratings.map((rating) => (
+            <button
+              key={rating}
+              type="button"
+              disabled={busy}
+              onClick={() => send(rating)}
+            >
+              {RATING_LABELS[rating]}
+            </button>
+          ))}
+        </div>
+      )}
+      <StatusLine ref={statusRef}>
+        {busy ? "送出中…" : done || (error !== null && "送出失敗")}
+      </StatusLine>
       <ErrorNotice error={error} />
     </div>
   );

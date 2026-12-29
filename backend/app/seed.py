@@ -262,7 +262,9 @@ def _seed_drafts(conn: sqlite3.Connection, today: date) -> None:
     }
     for draft_type, status, role, days_ago, title, points, sources in _DRAFTS:
         audience, contact = _TYPE_DETAILS[draft_type]
-        day = (today + timedelta(days=14 - days_ago)).isoformat()
+        # 通知預告未來的活動；紀錄與週報記的是已發生的事。
+        offset = 14 - days_ago if draft_type == _HIGH_RISK_TYPE else -days_ago
+        day = (today + timedelta(days=offset)).isoformat()
         payload = {
             "title": title,
             "date": day,
@@ -307,7 +309,9 @@ def _seed_drafts(conn: sqlite3.Connection, today: date) -> None:
                     note,
                     _timestamp(today, days_ago, 30 + 10 * number),
                 )
-                for number, (action, by_manager, note) in enumerate(steps, start=1)
+                for number, (action, by_manager, note) in enumerate(
+                    [("create", False, ""), *steps]
+                )
             ],
         )
 

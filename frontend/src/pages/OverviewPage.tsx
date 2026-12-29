@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import type { MetricsResponse } from "../api/types";
-import { ErrorNotice, Loading } from "../components/ui";
+import { useAnnouncement } from "../components/Announcer";
+import { ErrorNotice, Loading, StatusLine } from "../components/ui";
+import { useReveal } from "../components/useReveal";
 import { formatDateTime, formatPercent } from "../format";
 import { useLoad } from "../hooks";
 import type { PageProps } from "../pageProps";
@@ -53,6 +55,24 @@ export function OverviewPage({ role }: PageProps) {
     onlyMine ? "own" : "all",
   );
 
+  // 只有按下「重新整理」才移焦與播報結果。
+  const [requested, setRequested] = useState(false);
+  const [statusRef, revealStatus] = useReveal<HTMLParagraphElement>();
+  const status = !requested
+    ? ""
+    : loading
+      ? "更新中…"
+      : error !== null
+        ? "更新失敗"
+        : "已更新指標";
+  useAnnouncement(requested && !loading ? status : "");
+
+  function refresh() {
+    setRequested(true);
+    revealStatus();
+    reload();
+  }
+
   return (
     <section>
       <h2>總覽看板</h2>
@@ -60,7 +80,10 @@ export function OverviewPage({ role }: PageProps) {
         <input
           type="checkbox"
           checked={onlyMine}
-          onChange={(event) => setOnlyMine(event.target.checked)}
+          onChange={(event) => {
+            setRequested(false);
+            setOnlyMine(event.target.checked);
+          }}
         />
         僅看本次操作數據
       </label>
@@ -70,7 +93,7 @@ export function OverviewPage({ role }: PageProps) {
         </strong>
       </p>
       <div className="actions overview-toolbar">
-        <button type="button" onClick={reload} disabled={loading}>
+        <button type="button" onClick={refresh} disabled={loading}>
           重新整理
         </button>
         {data && (
@@ -79,7 +102,8 @@ export function OverviewPage({ role }: PageProps) {
           </span>
         )}
       </div>
-      {loading && <Loading />}
+      <StatusLine ref={statusRef}>{status}</StatusLine>
+      {loading && !requested && <Loading />}
       <ErrorNotice error={error} onRetry={reload} />
       {data && error !== null && (
         <p className="hint">更新失敗，以下仍是上次成功載入的數字。</p>
