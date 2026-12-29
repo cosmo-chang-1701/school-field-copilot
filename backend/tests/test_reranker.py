@@ -126,9 +126,10 @@ def empty_model_cache() -> Iterator[None]:
 
 
 def _fake_encoder(monkeypatch: pytest.MonkeyPatch, factory: type) -> None:
-    """以假類別取代 fastembed 的模型類別。"""
+    """以假類別取代 fastembed 的模型類別；版本固定的行為另見 test_pinning。"""
     from fastembed.rerank import cross_encoder
 
+    monkeypatch.setattr(config, "RERANK_REVISION", "")
     monkeypatch.setattr(cross_encoder, "TextCrossEncoder", factory)
 
 

@@ -12,11 +12,16 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -e "backend[dev]"
+      # 版本與雜湊以鎖定檔為準；pip check 會抓出鎖定檔漏掉的依賴。
+      - run: pip install --require-hashes -r backend/requirements-dev.lock
+      - run: pip install --no-deps -e backend
+      - run: pip check
       # 需要重排序模型的測試在此自動略過；評估只在本機執行。
       - run: pytest backend/tests
 
@@ -26,8 +31,10 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       - run: npm ci
@@ -37,16 +44,19 @@ jobs:
   public-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # 檢核會掃描完整 git 歷史。
           fetch-depth: 0
+          persist-credentials: false
       - run: python3 scripts/check_public.py
 
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # 建置與啟動都不下載模型。
       - run: docker compose build
       - run: docker compose up -d --wait --wait-timeout 180

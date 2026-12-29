@@ -35,7 +35,16 @@ RETRIEVAL_HIGH_SCORE: float = _env_float("RETRIEVAL_HIGH_SCORE", 0.885)
 RETRIEVAL_TOP_K: int = _env_int("RETRIEVAL_TOP_K", 3)
 
 # 重排序（本機 cross-encoder）
-RERANK_MODEL: str = os.environ.get("RERANK_MODEL") or "BAAI/bge-reranker-base"
+DEFAULT_RERANK_MODEL = "BAAI/bge-reranker-base"
+# 預設模型的 Hugging Face commit；更換時須重跑評估。
+DEFAULT_RERANK_REVISION = "2cfc18c9415c912f9d8155881c133215df768a70"
+RERANK_MODEL: str = os.environ.get("RERANK_MODEL") or DEFAULT_RERANK_MODEL
+# 空字串代表不固定版本：改用其他模型又未指定 revision 時，沿用 fastembed 的下載行為。
+RERANK_REVISION: str = os.environ.get("RERANK_REVISION") or (
+    DEFAULT_RERANK_REVISION
+    if RERANK_MODEL.lower() == DEFAULT_RERANK_MODEL.lower()
+    else ""
+)
 # 語料小，所有字面分數大於 0 的段落都重排序（預設值須不小於分塊總數）。
 RERANK_CANDIDATES: int = _env_int("RERANK_CANDIDATES", 1000)
 RERANK_LOGIT_MARGIN: float = _env_float("RERANK_LOGIT_MARGIN", 0.5)

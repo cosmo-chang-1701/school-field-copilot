@@ -1,5 +1,6 @@
 # api 與 mcp 共用的後端映像；不含模型、資料與任何金鑰。
-FROM python:3.12-slim
+# tag 只供辨識，實際版本由 digest（多架構 index）決定。
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -8,11 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# 先只安裝執行期依賴，程式碼變更時可沿用這一層。
-COPY pyproject.toml ./
-RUN python -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]))' > /tmp/requirements.txt \
-    && pip install -r /tmp/requirements.txt \
-    && rm /tmp/requirements.txt
+# 先只安裝執行期依賴，程式碼變更時可沿用這一層；版本與雜湊以鎖定檔為準。
+COPY requirements.lock ./
+RUN pip install --require-hashes --only-binary=:all: -r requirements.lock
 
 COPY app ./app
 COPY mcp_server ./mcp_server
