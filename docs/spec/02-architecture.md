@@ -15,6 +15,9 @@ school-field-copilot/
 │   └── CLAUDE.md              # AI 開發代理指引
 ├── docs/
 │   ├── SPEC.md                # 規格索引
+│   ├── deployment.md          # 部署與設定（操作說明）
+│   ├── development.md         # 本機開發（操作說明）
+│   ├── limitations.md         # 已知限制
 │   └── spec/                  # 規格各章節
 ├── backend/
 │   ├── app/
