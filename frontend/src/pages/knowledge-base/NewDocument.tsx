@@ -136,137 +136,195 @@ export function NewDocument({ role, canEdit, onCreated, onDirtyChange }: Props) 
   }
 
   return (
-    <>
-      <h3>新增文件</h3>
-      {!canEdit && <p className="hint">新增文件需切換為行政人員或主管。</p>}
+    <div>
+      <h3 className="m-0 mb-2 font-serif text-lg font-bold text-ink">
+        新增文件
+      </h3>
+      {!canEdit && (
+        <p className="m-0 text-sm text-muted">
+          新增文件需切換為行政人員或主管。
+        </p>
+      )}
       {canEdit && (
-        <>
-          <p className="hint">
+        <div className="flex flex-col gap-5">
+          <p className="m-0 text-xs text-muted">
             本站為示範用途，請勿上傳或貼上任何真實個人資料。
           </p>
-          <fieldset className="form" disabled={busy}>
-            <legend>選填欄位（上傳與貼上共用）</legend>
-            {SHARED_TEXT_FIELDS.map(([name, label]) => (
-              <div className="field" key={name}>
-                <label htmlFor={`kb-${name}`}>{label}</label>
+
+          <fieldset
+            className="panel m-0 p-4 sm:p-5"
+            disabled={busy}
+          >
+            <legend className="px-1 text-xs font-bold text-muted">
+              選填欄位（上傳與貼上共用）
+            </legend>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {SHARED_TEXT_FIELDS.map(([name, label]) => (
+                <div className="flex flex-col gap-1" key={name}>
+                  <label
+                    htmlFor={`kb-${name}`}
+                    className="text-xs font-bold text-ink"
+                  >
+                    {label}
+                  </label>
+                  <input
+                    id={`kb-${name}`}
+                    value={shared[name]}
+                    onChange={(event) =>
+                      setShared({ ...shared, [name]: event.target.value })
+                    }
+                    className="text-sm"
+                  />
+                  <CharCount value={shared[name]} max={FIELD_MAX} />
+                </div>
+              ))}
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="kb-published-date"
+                  className="text-xs font-bold text-ink"
+                >
+                  發布日期
+                </label>
                 <input
-                  id={`kb-${name}`}
-                  value={shared[name]}
+                  id="kb-published-date"
+                  type="date"
+                  ref={dateRef}
+                  value={shared.published_date}
                   onChange={(event) =>
-                    setShared({ ...shared, [name]: event.target.value })
+                    setShared({ ...shared, published_date: event.target.value })
                   }
+                  className="text-sm tabular-nums"
                 />
-                <CharCount value={shared[name]} max={FIELD_MAX} />
               </div>
-            ))}
-            <div className="field">
-              <label htmlFor="kb-published-date">發布日期</label>
-              <input
-                id="kb-published-date"
-                type="date"
-                ref={dateRef}
-                value={shared.published_date}
-                onChange={(event) =>
-                  setShared({ ...shared, published_date: event.target.value })
-                }
-              />
             </div>
           </fieldset>
 
-          <form
-            className="form card"
-            aria-label="上傳檔案"
-            onSubmit={submitUpload}
-          >
-            <div className="field">
-              <label htmlFor="kb-file">
-                選擇檔案（.md 或 .txt，1 MB 以內）
-              </label>
-              <input
-                id="kb-file"
-                type="file"
-                accept=".md,.txt"
-                ref={fileRef}
-                disabled={busy}
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              />
-              {file && <span className="hint">目前已選擇：{file.name}</span>}
-            </div>
-            <div className="field">
-              <label htmlFor="kb-upload-title">文件標題</label>
-              <input
-                id="kb-upload-title"
-                aria-describedby="kb-upload-title-hint"
-                value={uploadTitle}
-                disabled={busy}
-                onChange={(event) => setUploadTitle(event.target.value)}
-              />
-              <span id="kb-upload-title-hint" className="hint">
-                選填；未填時使用檔名。
-              </span>
-              <CharCount value={uploadTitle} max={TITLE_MAX} />
-            </div>
-            <StatusLine ref={uploadStatusRef}>
-              {uploading.busy
-                ? "上傳中…"
-                : uploading.error !== null
-                  ? "新增失敗"
-                  : added?.form === "upload" && `已新增：${added.title}`}
-            </StatusLine>
-            <ErrorNotice error={uploading.error} />
-            <div className="actions">
-              <button type="submit" className="btn-primary" disabled={busy}>
-                上傳檔案
-              </button>
-            </div>
-          </form>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <form
+              className="panel flex flex-col gap-4 p-5"
+              aria-label="上傳檔案"
+              onSubmit={submitUpload}
+            >
+              <h4 className="m-0 text-sm font-bold text-ink">上傳檔案</h4>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="kb-file" className="text-xs font-bold text-ink">
+                  選擇檔案（.md 或 .txt，1 MB 以內）
+                </label>
+                <input
+                  id="kb-file"
+                  type="file"
+                  accept=".md,.txt"
+                  ref={fileRef}
+                  disabled={busy}
+                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                  className="text-sm"
+                />
+                {file && (
+                  <span className="text-xs text-pine">
+                    目前已選擇：{file.name}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="kb-upload-title"
+                  className="text-xs font-bold text-ink"
+                >
+                  文件標題
+                </label>
+                <input
+                  id="kb-upload-title"
+                  aria-describedby="kb-upload-title-hint"
+                  value={uploadTitle}
+                  disabled={busy}
+                  onChange={(event) => setUploadTitle(event.target.value)}
+                  className="text-sm"
+                />
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span
+                    id="kb-upload-title-hint"
+                    className="text-xs text-muted"
+                  >
+                    選填；未填時使用檔名。
+                  </span>
+                  <CharCount value={uploadTitle} max={TITLE_MAX} />
+                </div>
+              </div>
+              <StatusLine ref={uploadStatusRef}>
+                {uploading.busy
+                  ? "上傳中…"
+                  : uploading.error !== null
+                    ? "新增失敗"
+                    : added?.form === "upload" && `已新增：${added.title}`}
+              </StatusLine>
+              <ErrorNotice error={uploading.error} />
+              <div className="mt-auto">
+                <button type="submit" className="btn-primary text-sm" disabled={busy}>
+                  上傳檔案
+                </button>
+              </div>
+            </form>
 
-          <form
-            className="form card"
-            aria-label="貼上文字"
-            onSubmit={submitPaste}
-          >
-            <div className="field">
-              <label htmlFor="kb-paste-title">文件標題</label>
-              <input
-                id="kb-paste-title"
-                required
-                value={paste.title}
-                disabled={busy}
-                onChange={(event) =>
-                  setPaste({ ...paste, title: event.target.value })
-                }
-              />
-              <CharCount value={paste.title} max={TITLE_MAX} />
-            </div>
-            <div className="field">
-              <label htmlFor="kb-paste-content">文件內容</label>
-              <textarea
-                id="kb-paste-content"
-                required
-                value={paste.content}
-                disabled={busy}
-                onChange={(event) =>
-                  setPaste({ ...paste, content: event.target.value })
-                }
-              />
-            </div>
-            <StatusLine ref={pasteStatusRef}>
-              {pasting.busy
-                ? "新增中…"
-                : pasting.error !== null
-                  ? "新增失敗"
-                  : added?.form === "paste" && `已新增：${added.title}`}
-            </StatusLine>
-            <ErrorNotice error={pasting.error} />
-            <div className="actions">
-              <button type="submit" className="btn-primary" disabled={busy}>
-                新增文件
-              </button>
-            </div>
-          </form>
-        </>
+            <form
+              className="panel flex flex-col gap-4 p-5"
+              aria-label="貼上文字"
+              onSubmit={submitPaste}
+            >
+              <h4 className="m-0 text-sm font-bold text-ink">貼上文字</h4>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="kb-paste-title"
+                  className="text-xs font-bold text-ink"
+                >
+                  文件標題
+                </label>
+                <input
+                  id="kb-paste-title"
+                  required
+                  value={paste.title}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setPaste({ ...paste, title: event.target.value })
+                  }
+                  className="text-sm"
+                />
+                <CharCount value={paste.title} max={TITLE_MAX} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="kb-paste-content"
+                  className="text-xs font-bold text-ink"
+                >
+                  文件內容
+                </label>
+                <textarea
+                  id="kb-paste-content"
+                  required
+                  value={paste.content}
+                  disabled={busy}
+                  onChange={(event) =>
+                    setPaste({ ...paste, content: event.target.value })
+                  }
+                  className="min-h-[8rem] text-sm"
+                />
+              </div>
+              <StatusLine ref={pasteStatusRef}>
+                {pasting.busy
+                  ? "新增中…"
+                  : pasting.error !== null
+                    ? "新增失敗"
+                    : added?.form === "paste" && `已新增：${added.title}`}
+              </StatusLine>
+              <ErrorNotice error={pasting.error} />
+              <div className="mt-auto">
+                <button type="submit" className="btn-primary text-sm" disabled={busy}>
+                  新增文件
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
-    </>
+    </div>
   );
 }
