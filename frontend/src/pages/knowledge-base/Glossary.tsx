@@ -9,14 +9,18 @@ export function Glossary({ role }: { role: Role }) {
     "glossary",
   );
   return (
-    <>
-      <h3>術語表</h3>
-      <p className="hint">
+    <div>
+      <h3 className="m-0 mb-1.5 font-serif text-lg font-bold text-ink">
+        術語表
+      </h3>
+      <p className="mt-0 mb-4 text-xs text-muted">
         術語表為唯讀；建立草稿時會自動將原用詞替換為統一用詞。
       </p>
       <ErrorNotice error={error} onRetry={reload} />
       {loading && <Loading />}
-      {data && data.length === 0 && <p>目前沒有術語。</p>}
+      {data && data.length === 0 && (
+        <p className="text-sm text-muted">目前沒有術語。</p>
+      )}
       {data && data.length > 0 && (
         <div
           className="table-wrap"
@@ -24,7 +28,7 @@ export function Glossary({ role }: { role: Role }) {
           role="region"
           aria-label="術語表內容"
         >
-          <table>
+          <table className="ledger-table">
             <thead>
               <tr>
                 <th scope="col">原用詞</th>
@@ -35,15 +39,15 @@ export function Glossary({ role }: { role: Role }) {
             <tbody>
               {data.map((term) => (
                 <tr key={term.id}>
-                  <td>{term.source_term}</td>
-                  <td>{term.target_term}</td>
-                  <td>{term.note}</td>
+                  <td className="text-muted">{term.source_term}</td>
+                  <td className="font-semibold text-pine">{term.target_term}</td>
+                  <td className="text-ink">{term.note}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-    </>
+    </div>
   );
 }

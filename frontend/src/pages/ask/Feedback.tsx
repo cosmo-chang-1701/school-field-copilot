@@ -46,10 +46,12 @@ export function Feedback({
   }
 
   return (
-    <div className="ask-feedback">
+    <div className="mt-5 border-t border-rule pt-4">
       {!done && !refused && (
-        <div className="field">
-          <label htmlFor="ask-minutes">自評省時（分鐘）</label>
+        <div className="mb-3 flex flex-wrap items-center gap-2.5 text-sm">
+          <label htmlFor="ask-minutes" className="font-semibold text-ink">
+            自評省時（分鐘）
+          </label>
           <select
             id="ask-minutes"
             aria-describedby="ask-minutes-hint"
@@ -58,6 +60,7 @@ export function Feedback({
             onChange={(event) =>
               setMinutes(Number(event.target.value) as SavedMinutes)
             }
+            className="w-auto! py-1! text-sm tabular-nums"
           >
             {SAVED_MINUTES_OPTIONS.map((option) => (
               <option key={option} value={option}>
@@ -65,19 +68,24 @@ export function Feedback({
               </option>
             ))}
           </select>
-          <span id="ask-minutes-hint" className="hint">
+          <span id="ask-minutes-hint" className="text-xs text-muted">
             只在選「有幫助」時計入
           </span>
         </div>
       )}
       {!done && (
-        <div className="actions">
+        <div className="flex flex-wrap gap-2">
           {ratings.map((rating) => (
             <button
               key={rating}
               type="button"
               disabled={busy}
               onClick={() => send(rating)}
+              className={
+                rating === "helpful"
+                  ? "btn-secondary text-sm"
+                  : "btn-ghost text-sm"
+              }
             >
               {RATING_LABELS[rating]}
             </button>

@@ -17,6 +17,12 @@ import { useReveal } from "../../components/useReveal";
 import { useAction, useLoad } from "../../hooks";
 import { DOCUMENT_STATUS_LABELS } from "../../labels";
 
+const DOC_STATUS_TONES = {
+  active: "good",
+  needs_update: "warn",
+  archived: "neutral",
+} as const;
+
 type Props = {
   role: Role;
   canEdit: boolean;
@@ -54,27 +60,31 @@ export function DocumentList({ role, canEdit, documents, onChanged }: Props) {
   }
 
   return (
-    <>
-      <h3>文件清單</h3>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={staleOnly}
-          onChange={(event) => {
-            setNotice(null);
-            setStaleOnly(event.target.checked);
-          }}
-        />
-        只看待更新文件
-      </label>
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="m-0 font-serif text-lg font-bold text-ink">文件清單</h3>
+        <label className="flex cursor-pointer items-center gap-2 rounded-[6px] border border-rule bg-sheet px-3 py-1.5 text-sm font-medium text-ink hover:border-muted">
+          <input
+            type="checkbox"
+            checked={staleOnly}
+            onChange={(event) => {
+              setNotice(null);
+              setStaleOnly(event.target.checked);
+            }}
+          />
+          只看待更新文件
+        </label>
+      </div>
       <ErrorNotice error={error} onRetry={reload} />
       {loading && <Loading />}
       <StatusLine ref={listStatusRef}>{hidden && notice.text}</StatusLine>
       {visible && visible.length === 0 && (
-        <p>{staleOnly ? "目前沒有待更新文件。" : "目前沒有文件。"}</p>
+        <p className="rounded-[4px] border border-dashed border-rule bg-sheet p-5 text-sm text-muted">
+          {staleOnly ? "目前沒有待更新文件。" : "目前沒有文件。"}
+        </p>
       )}
       {visible && visible.length > 0 && (
-        <ul className="list">
+        <ul className="m-0 flex flex-col gap-3 p-0 list-none">
           {visible.map((item) => (
             <DocumentRow
               key={item.id}
@@ -88,7 +98,7 @@ export function DocumentList({ role, canEdit, documents, onChanged }: Props) {
           ))}
         </ul>
       )}
-    </>
+    </div>
   );
 }
 
@@ -125,51 +135,56 @@ function DocumentRow({
   }
 
   return (
-    <li>
-      <h4>{document.title}</h4>
-      <dl className="kb-meta">
-        <div>
-          <dt>分類</dt>
-          <dd>{document.category}</dd>
+    <li className="panel p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h4 className="m-0 font-serif text-base font-bold text-ink">
+          {document.title}
+        </h4>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge tone={DOC_STATUS_TONES[document.status]}>
+            {DOCUMENT_STATUS_LABELS[document.status]}
+          </StatusBadge>
+          {document.needs_update && (
+            <StatusBadge tone="warn">
+              待更新（{document.status === "needs_update" ? "已標記" : "發布日過久"}）
+            </StatusBadge>
+          )}
         </div>
-        <div>
-          <dt>版本</dt>
-          <dd>{document.doc_version}</dd>
+      </div>
+
+      <dl className="mt-2.5 mb-4 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+        <div className="flex gap-1">
+          <dt className="font-semibold">分類：</dt>
+          <dd className="m-0 text-ink">{document.category}</dd>
         </div>
-        <div>
-          <dt>發布日</dt>
-          <dd>{document.published_date}</dd>
+        <div className="flex gap-1">
+          <dt className="font-semibold">版本：</dt>
+          <dd className="m-0 tabular-nums text-ink">{document.doc_version}</dd>
         </div>
-        <div>
-          <dt>負責角色</dt>
-          <dd>{document.owner_role}</dd>
+        <div className="flex gap-1">
+          <dt className="font-semibold">發布日：</dt>
+          <dd className="m-0 tabular-nums text-ink">{document.published_date}</dd>
         </div>
-        <div>
-          <dt>狀態</dt>
-          <dd>{DOCUMENT_STATUS_LABELS[document.status]}</dd>
+        <div className="flex gap-1">
+          <dt className="font-semibold">負責角色：</dt>
+          <dd className="m-0 text-ink">{document.owner_role}</dd>
         </div>
       </dl>
-      {document.needs_update && (
-        <p>
-          <StatusBadge tone="warn">待更新</StatusBadge>{" "}
-          <span className="hint">
-            原因：
-            {document.status === "needs_update" ? "已標記" : "發布日過久"}
-          </span>
-        </p>
-      )}
-      <div className="actions">
+
+      <div className="flex flex-wrap items-center gap-2.5">
         <button
           type="button"
+          className={open ? "btn-secondary text-sm" : "btn-ghost text-sm"}
           aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => setOpen((current) => !current)}
         >
           檢視：{document.title}
         </button>
+
         {canEdit && (
-          <>
-            <label>
-              狀態{" "}
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <label className="flex items-center gap-2 text-xs font-semibold text-muted">
+              狀態
               <select
                 aria-label={`狀態：${document.title}`}
                 aria-describedby={hintId}
@@ -178,6 +193,7 @@ function DocumentRow({
                 onChange={(event) =>
                   setSelected(event.target.value as DocumentStatus)
                 }
+                className="w-auto! py-1.5! text-sm font-medium"
               >
                 {Object.entries(DOCUMENT_STATUS_LABELS).map(
                   ([option, label]) => (
@@ -190,26 +206,29 @@ function DocumentRow({
             </label>
             <button
               type="button"
+              className="btn-secondary text-sm py-1.5!"
               aria-label={`套用狀態：${document.title}`}
               disabled={busy || value === document.status}
               onClick={apply}
             >
               套用
             </button>
-          </>
+          </div>
         )}
       </div>
+
       {canEdit && (
-        <>
-          <p id={hintId} className="hint">
+        <div className="mt-2">
+          <p id={hintId} className="m-0 text-xs text-muted">
             封存後不再用於問答
           </p>
           <StatusLine ref={statusRef}>
             {busy ? "套用中…" : error !== null ? "套用失敗" : notice}
           </StatusLine>
           <ErrorNotice error={error} />
-        </>
+        </div>
       )}
+
       {open && <DocumentContent role={role} id={document.id} />}
     </li>
   );
@@ -221,10 +240,15 @@ function DocumentContent({ role, id }: { role: Role; id: number }) {
     `document-${id}`,
   );
   return (
-    <div className="card">
+    <div className="mt-4 rounded-[4px] border border-grid bg-paper p-4">
       <ErrorNotice error={error} onRetry={reload} />
       {loading && <Loading />}
-      {data && <PlainText text={data.content} />}
+      {data && (
+        <PlainText
+          text={data.content}
+          className="font-serif text-[0.95rem] leading-relaxed text-ink"
+        />
+      )}
     </div>
   );
 }

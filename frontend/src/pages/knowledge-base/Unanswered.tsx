@@ -98,34 +98,47 @@ export function Unanswered({ role, canEdit, documents, onDirtyChange }: Props) {
   }
 
   return (
-    <>
-      <h3>未解問題</h3>
-      <div className="field">
-        <label htmlFor="kb-unanswered-status">問題狀態</label>
-        <select
-          id="kb-unanswered-status"
-          value={filter}
-          onChange={(event) =>
-            setFilter(event.target.value as UnansweredStatus | "")
-          }
-        >
-          {Object.entries(UNANSWERED_STATUS_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-          <option value="">全部</option>
-        </select>
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="m-0 font-serif text-lg font-bold text-ink">未解問題</h3>
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="kb-unanswered-status"
+            className="text-xs font-semibold text-muted"
+          >
+            問題狀態
+          </label>
+          <select
+            id="kb-unanswered-status"
+            value={filter}
+            onChange={(event) =>
+              setFilter(event.target.value as UnansweredStatus | "")
+            }
+            className="w-auto! py-1.5! text-sm font-medium"
+          >
+            {Object.entries(UNANSWERED_STATUS_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+            <option value="">全部</option>
+          </select>
+        </div>
       </div>
+
       <StatusLine ref={statusRef}>
         {updated ? "已更新問題狀態" : conflict !== null && "處理失敗"}
       </StatusLine>
       <ErrorNotice error={conflict} />
       <ErrorNotice error={error} onRetry={reload} />
       {loading && <Loading />}
-      {data && data.length === 0 && <p>沒有符合條件的問題。</p>}
+      {data && data.length === 0 && (
+        <p className="rounded-[4px] border border-dashed border-rule bg-sheet p-5 text-sm text-muted">
+          沒有符合條件的問題。
+        </p>
+      )}
       {data && data.length > 0 && (
-        <ul className="list">
+        <ul className="m-0 flex flex-col gap-3 p-0 list-none">
           {data.map((item) => (
             <QuestionRow
               key={item.id}
@@ -144,7 +157,7 @@ export function Unanswered({ role, canEdit, documents, onDirtyChange }: Props) {
           ))}
         </ul>
       )}
-    </>
+    </div>
   );
 }
 
@@ -205,30 +218,42 @@ function QuestionRow({
   }
 
   return (
-    <li>
-      <PlainText text={item.query} />
-      <p>
+    <li className="panel p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <PlainText
+          text={item.query}
+          className="text-base font-bold text-ink"
+        />
         <StatusBadge tone={TONES[item.status]}>
           {UNANSWERED_STATUS_LABELS[item.status]}
-        </StatusBadge>{" "}
-        <span className="hint">
-          詢問 {item.ask_count} 次｜更新時間 {formatDateTime(item.updated_at)}
-        </span>
+        </StatusBadge>
+      </div>
+      <p className="mt-1.5 mb-0 text-xs tabular-nums text-muted">
+        詢問 {item.ask_count} 次｜更新時間 {formatDateTime(item.updated_at)}
       </p>
+
       {item.status !== "open" && (
-        <>
-          <PlainText text={`處理說明：${item.resolution_note || "（未填）"}`} />
-          <p>關聯文件：{item.linked_document_title ?? "（無）"}</p>
-        </>
+        <div className="mt-3 rounded-[4px] border border-grid bg-paper p-3 text-sm">
+          <PlainText
+            text={`處理說明：${item.resolution_note || "（未填）"}`}
+            className="text-ink"
+          />
+          <p className="mt-1 mb-0 text-xs text-muted">
+            關聯文件：{item.linked_document_title ?? "（無）"}
+          </p>
+        </div>
       )}
+
       {canEdit && item.status === "open" && (
         <form
-          className="form"
+          className="mt-4 flex flex-col gap-3 border-t border-grid pt-4"
           aria-label={`處理：${item.query}`}
           onSubmit={(event) => event.preventDefault()}
         >
-          <div className="field">
-            <label htmlFor={noteId}>處理說明</label>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={noteId} className="text-xs font-bold text-ink">
+              處理說明
+            </label>
             <textarea
               id={noteId}
               aria-describedby={privacyId}
@@ -237,14 +262,20 @@ function QuestionRow({
               onChange={(event) =>
                 onDraftChange({ ...draft, note: event.target.value })
               }
+              className="min-h-[5.5rem] text-sm"
             />
-            <span id={privacyId} className="hint">
-              請勿填寫真實姓名等個資；處理說明會被記錄
-            </span>
-            <CharCount value={draft.note} max={NOTE_MAX} />
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span id={privacyId} className="text-xs text-muted">
+                請勿填寫真實姓名等個資；處理說明會被記錄
+              </span>
+              <CharCount value={draft.note} max={NOTE_MAX} />
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor={documentId}>關聯文件（選填）</label>
+
+          <div className="flex flex-col gap-1 sm:max-w-md">
+            <label htmlFor={documentId} className="text-xs font-bold text-ink">
+              關聯文件（選填）
+            </label>
             <select
               id={documentId}
               value={draft.documentId}
@@ -252,6 +283,7 @@ function QuestionRow({
               onChange={(event) =>
                 onDraftChange({ ...draft, documentId: event.target.value })
               }
+              className="text-sm"
             >
               <option value="">不關聯</option>
               {documents.map((document) => (
@@ -262,14 +294,16 @@ function QuestionRow({
               ))}
             </select>
           </div>
+
           <StatusLine ref={rowStatusRef}>
             {busy ? "處理中…" : error !== null && "處理失敗"}
           </StatusLine>
           <ErrorNotice error={error} />
-          <div className="actions">
+
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn-primary"
+              className="btn-primary text-sm"
               disabled={busy}
               onClick={() => close("resolved")}
             >
@@ -277,6 +311,7 @@ function QuestionRow({
             </button>
             <button
               type="button"
+              className="btn-ghost text-sm"
               disabled={busy}
               onClick={() => close("dismissed")}
             >
