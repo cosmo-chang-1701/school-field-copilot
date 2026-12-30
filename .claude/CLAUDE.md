@@ -5,7 +5,7 @@
 
 ## 1. 常用開發與驗證指令
 
-M1 至 M4 已完成，目前進度與已知限制見 `README.md`。
+M1 至 M4 已完成，目前進度見 `docs/development.md`，已知限制見 `docs/limitations.md`。
 
 ### 後端（Python 3.12 + FastAPI）
 
@@ -31,7 +31,7 @@ python backend/eval/run_eval.py
 ```
 
 重排序模型首次使用時下載（約 1.1 GB）；尚未下載時，`pytest` 會略過需要模型的測試。
-修改 `backend/pyproject.toml` 的依賴後，須依 `README.md`「版本鎖定與更新」重新產生兩個鎖定檔。
+修改 `backend/pyproject.toml` 的依賴後，須依 `docs/development.md`「版本鎖定與更新」重新產生兩個鎖定檔。
 
 ### 前端（React + Vite + TypeScript）
 

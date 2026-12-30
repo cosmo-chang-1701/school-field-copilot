@@ -21,3 +21,13 @@
 | §9 | [Docker 與 CI 規格](spec/09-docker-ci.md) |
 | §10 | [實作里程碑與驗收定義（DoD）](spec/10-milestones.md) |
 | §11 | [HTTP API 契約](spec/11-api.md) |
+
+---
+
+## 相關文件（不是規格）
+
+下列文件供操作與閱讀參考，不屬於上述單一事實來源；內容與規格不一致時以規格為準。
+
+- [部署與設定](deployment.md)
+- [本機開發](development.md)
+- [已知限制](limitations.md)
