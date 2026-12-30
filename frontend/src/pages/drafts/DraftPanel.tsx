@@ -54,6 +54,15 @@ function roleLabel(role: string): string {
   return ACTOR_LABELS[role] ?? role;
 }
 
+/** 與後端匯出規則一致：家長通知，或對象含「家長」時移除參考依據。 */
+function omitsReferences(draft: DraftDetail): boolean {
+  if (draft.draft_type === "parent_notice") return true;
+  return String(draft.input_payload.audience ?? "")
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .includes("家長");
+}
+
 function download(filename: string, content: string) {
   const url = URL.createObjectURL(
     new Blob([content], { type: "text/markdown;charset=utf-8" }),
@@ -150,8 +159,11 @@ export function DraftPanel({
   const title = edits?.title ?? draft.title;
   const content = edits?.content ?? draft.content;
   const busy = action.busy;
+  // EXPORT_EMPTY 重新載入也不會改變結果，不提供重試。
   const conflict =
-    action.error instanceof ApiError && action.error.status === 409;
+    action.error instanceof ApiError &&
+    action.error.status === 409 &&
+    action.error.code !== "EXPORT_EMPTY";
 
   const invalid: string[] = [];
   if (title.trim() === "") invalid.push("標題不可空白。");
@@ -456,7 +468,7 @@ export function DraftPanel({
       />
 
       <h3>匯出</h3>
-      {draft.draft_type === "parent_notice" && (
+      {omitsReferences(draft) && (
         <p className="hint">
           匯出時不含「## 參考依據」下系統附加的引文；若改動該標題、引文格式或出處，或在引文前插入其他標題，引文會一併匯出，請先確認匯出內容。
         </p>

@@ -9,6 +9,7 @@ import contextlib
 import json
 import logging
 import math
+import re
 import sqlite3
 import threading
 import time
@@ -116,6 +117,14 @@ _OPTIONAL_FILES = (
 )
 # 下載最多嘗試次數；兩次嘗試之間等待 3、9 秒。
 _DOWNLOAD_ATTEMPTS = 3
+# 伺服器暫時性錯誤的 HTTP 狀態碼。
+_TRANSIENT_STATUS = (408, 429, 500, 502, 503, 504)
+# revision 為完整 commit SHA（SHA-1 或 SHA-256）。
+_COMMIT_SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+class _CommitMismatchError(ValueError):
+    """伺服器回傳的 commit 與固定的 revision 不同。"""
 
 
 def _find_model(supported: list[dict], name: str) -> dict | None:
@@ -143,6 +152,8 @@ def _repo_dir(model: dict, cache_dir: Path) -> Path:
 
 def _commit(repo_dir: Path, revision: str) -> str:
     """revision 為分支或標籤時，以快取的 refs 換成 commit。"""
+    if _COMMIT_SHA_RE.fullmatch(revision):
+        return revision
     try:
         return (repo_dir / "refs" / revision).read_text(encoding="utf-8").strip()
     except OSError:
@@ -154,38 +165,85 @@ def _sizes_file(repo_dir: Path, commit: str) -> Path:
     return repo_dir / "field_copilot_sizes" / f"{commit}.json"
 
 
-def _read_json(path: Path) -> dict:
-    """讀取快取中的中繼資料；不存在或無法解析時視為空白。"""
+def _read_json(path: Path) -> dict | None:
+    """讀取快取中的中繼資料；不存在時為空白，無法讀取或格式不符時回傳 None。"""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
-    return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
-def _recorded_sizes(repo_dir: Path, commit: str) -> dict[str, int]:
-    """快取中記錄的檔案大小，後面的來源優先。
+def _valid_sizes(entries: object) -> tuple[dict[str, int], bool]:
+    """挑出大小為非負整數的項目；第二個值表示是否有格式不符的內容。"""
+    if not isinstance(entries, dict):
+        return {}, True
+    sizes = {
+        name: size
+        for name, size in entries.items()
+        if type(size) is int and size >= 0
+    }
+    return sizes, len(sizes) != len(entries)
+
+
+def _field_of(meta: object, *keys: str) -> object:
+    """依序取出第一個有值的欄位；meta 不是物件時回傳 None。"""
+    if not isinstance(meta, dict):
+        return None
+    return next((meta[key] for key in keys if meta.get(key) is not None), None)
+
+
+def _recorded_sizes(repo_dir: Path, commit: str) -> tuple[dict[str, int], bool]:
+    """快取中記錄的檔案大小，後面的來源優先；第二個值表示是否有異常的紀錄。
 
     依序為 fastembed 的 files_metadata.json、huggingface_hub 的檔案清單、本程式的紀錄。
+    格式不符的內容略過不用。
     """
-    sizes: dict[str, int] = {}
-    prefix = f"snapshots/{commit}/"
-    for name, meta in _read_json(repo_dir / "files_metadata.json").items():
-        if name.startswith(prefix):
-            sizes[name.removeprefix(prefix)] = meta["size"]
+    metadata = _read_json(repo_dir / "files_metadata.json")
     tree = _read_json(repo_dir / "trees" / f"{commit}.json")
-    for name, meta in tree.get("files", {}).items():
-        sizes[name] = meta.get("lfs_size") or meta["size"]
-    sizes.update(_read_json(_sizes_file(repo_dir, commit)))
-    return sizes
+    own = _read_json(_sizes_file(repo_dir, commit))
+    damaged = metadata is None or tree is None or own is None
+
+    prefix = f"snapshots/{commit}/"
+    sources = [
+        {
+            name.removeprefix(prefix): _field_of(meta, "size")
+            for name, meta in (metadata or {}).items()
+            if name.startswith(prefix)
+        }
+    ]
+    files = tree.get("files") if tree else {}
+    if isinstance(files, dict):
+        files = {
+            name: _field_of(meta, "lfs_size", "size") for name, meta in files.items()
+        }
+    sources += [files, own or {}]
+
+    sizes: dict[str, int] = {}
+    for source in sources:
+        valid, invalid = _valid_sizes(source)
+        sizes.update(valid)
+        damaged = damaged or invalid
+    return sizes, damaged
 
 
-def _is_complete(model: dict, cache_dir: Path, revision: str) -> bool:
-    """指定版本的快取是否完整：必要檔案都在，且大小與紀錄相符（不連網）。"""
+def _is_complete(
+    model: dict, cache_dir: Path, revision: str, *, strict: bool = False
+) -> bool:
+    """指定版本的快取是否完整：必要檔案都在，且大小與紀錄相符（不連網）。
+
+    strict 時，有異常的紀錄且本程式沒有涵蓋全部必要檔案的紀錄，也視為不完整。
+    """
     repo_dir = _repo_dir(model, cache_dir)
     commit = _commit(repo_dir, revision)
-    sizes = _recorded_sizes(repo_dir, commit)
+    sizes, damaged = _recorded_sizes(repo_dir, commit)
     required = _required_files(model)
+    if strict and damaged:
+        own, _ = _valid_sizes(_read_json(_sizes_file(repo_dir, commit)))
+        if not set(required) <= own.keys():
+            return False
     for name in (*required, *_OPTIONAL_FILES):
         path = repo_dir / "snapshots" / commit / name
         if not path.is_file():
@@ -227,6 +285,13 @@ def _fetch_files(model: dict, cache_dir: Path, revision: str) -> None:
             if name in required:
                 raise
             continue
+        if _COMMIT_SHA_RE.fullmatch(revision) and meta.commit_hash != revision:
+            # 缺少 X-Repo-Commit 多半是代理或網路問題：不下載，但可沿用既有檔案。
+            if not meta.commit_hash:
+                raise ConnectionError("伺服器未回傳 commit，無法核對版本")
+            raise _CommitMismatchError(
+                f"伺服器回傳的 commit 與固定的 revision {revision} 不一致"
+            )
         commit = meta.commit_hash or commit
         for force in (False, True):
             path = Path(
@@ -254,25 +319,61 @@ def _fetch_files(model: dict, cache_dir: Path, revision: str) -> None:
         temporary.replace(target)
 
 
-def _download(model: dict, cache_dir: Path, revision: str) -> None:
-    """下載指定版本，暫時性錯誤重試；離線或遠端沒有該版本時立即失敗。"""
-    from huggingface_hub import constants
+def _is_permanent(exc: Exception) -> bool:
+    """重試也不會成功的錯誤。
+
+    hf_hub_download 連不到伺服器時拋出 LocalEntryNotFoundError，須看原始錯誤。
+    """
+    import httpx2
     from huggingface_hub.errors import (
         EntryNotFoundError,
+        HfHubHTTPError,
+        LocalEntryNotFoundError,
         RepositoryNotFoundError,
         RevisionNotFoundError,
     )
 
-    permanent = (EntryNotFoundError, RepositoryNotFoundError, RevisionNotFoundError)
-    for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+    if isinstance(exc, LocalEntryNotFoundError):
+        cause = exc.__cause__
+        if isinstance(cause, HfHubHTTPError):
+            return cause.response.status_code not in _TRANSIENT_STATUS
+        return not isinstance(cause, httpx2.TransportError)
+    if isinstance(
+        exc,
+        (
+            _CommitMismatchError,
+            EntryNotFoundError,
+            RepositoryNotFoundError,
+            RevisionNotFoundError,
+        ),
+    ):
+        return True
+    if isinstance(exc, HfHubHTTPError):
+        return exc.response.status_code not in _TRANSIENT_STATUS
+    return False
+
+
+def _download(
+    model: dict, cache_dir: Path, revision: str, attempts: int = _DOWNLOAD_ATTEMPTS
+) -> None:
+    """下載指定版本，暫時性錯誤重試；離線或遠端沒有該版本時立即失敗。
+
+    huggingface_hub 內部另有重試，因此累計時間超過
+    MODEL_DOWNLOAD_RETRY_BUDGET_SECONDS 後不再開始下一次。
+    """
+    from huggingface_hub import constants
+
+    deadline = time.monotonic() + config.MODEL_DOWNLOAD_RETRY_BUDGET_SECONDS
+    for attempt in range(1, attempts + 1):
         try:
             _fetch_files(model, cache_dir, revision)
             return
         except Exception as exc:
             if (
-                attempt == _DOWNLOAD_ATTEMPTS
+                attempt == attempts
+                or time.monotonic() + 3**attempt >= deadline
                 or constants.is_offline_mode()
-                or isinstance(exc, permanent)
+                or _is_permanent(exc)
             ):
                 raise
             logger.warning(
@@ -293,8 +394,20 @@ def _pinned_snapshot(
     model = _find_model(supported, name)
     if model is None:
         raise ValueError(f"fastembed 不支援重排序模型 {name}")
-    if not _is_complete(model, cache_dir, revision):
-        _download(model, cache_dir, revision)
+    if not _is_complete(model, cache_dir, revision, strict=True):
+        # 只有紀錄異常（檔案本身通過比對）時只嘗試一次，連不上就沿用。
+        usable = _is_complete(model, cache_dir, revision)
+        try:
+            _download(model, cache_dir, revision, 1 if usable else _DOWNLOAD_ATTEMPTS)
+        except _CommitMismatchError:
+            raise
+        except Exception as exc:
+            # 只有紀錄異常、檔案本身通過比對時，離線仍可使用。
+            if not _is_complete(model, cache_dir, revision):
+                raise
+            logger.warning(
+                "快取紀錄異常且無法重新下載，沿用現有檔案：%s", type(exc).__name__
+            )
         if not _is_complete(model, cache_dir, revision):
             raise ValueError(f"重排序模型檔案不完整（revision {revision}）")
     repo_dir = _repo_dir(model, cache_dir)

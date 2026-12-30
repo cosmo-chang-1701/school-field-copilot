@@ -461,7 +461,47 @@ _PATHS = ["守則 > 規則（試行）", "範本", "守則 > 1）家長通知（
         ),
         (
             f"## 參考依據\n\n{_SINGLE}\n\n### 備註\n\n{_SINGLE}",
-            f"### 備註\n\n{_SINGLE}",
+            f"## 參考依據\n\n### 備註\n\n{_SINGLE}",
+        ),
+        # 只在子標題下手寫時保留標題。
+        (
+            "## 參考依據\n\n### 備註\n\n自備雨具",
+            "## 參考依據\n\n### 備註\n\n自備雨具",
+        ),
+        (
+            f"## 參考依據\n\n{_SINGLE}\n\n### 甲\n\n#### 乙\n\n自備雨具",
+            "## 參考依據\n\n### 甲\n\n#### 乙\n\n自備雨具",
+        ),
+        # 子標題下沒有內容，或內容屬於下一個同級段落。
+        (f"## 參考依據\n\n{_SINGLE}\n\n### 備註", "### 備註"),
+        (
+            f"## 參考依據\n\n{_SINGLE}\n\n### 備註\n\n## 其他\n\n自備雨具",
+            "### 備註\n\n## 其他\n\n自備雨具",
+        ),
+        # 標題常見變體。
+        (f"   ## 參考依據\n\n{_SINGLE}", ""),
+        (f"## 參考依據 ##\n\n{_SINGLE}", ""),
+        (f"## 參考依據：\n\n{_SINGLE}", ""),
+        (f"## 參考依據:\n\n{_SINGLE}", ""),
+        (f"## 參考依據： ##\n\n{_SINGLE}", ""),
+        (f"    ## 參考依據\n\n{_SINGLE}", f"    ## 參考依據\n\n{_SINGLE}"),
+        (f"## 參考依據說明\n\n{_SINGLE}", f"## 參考依據說明\n\n{_SINGLE}"),
+        (f"## 參考依據\u3000\n\n{_SINGLE}", ""),
+        (f"## 參考依據：\u3000\n\n{_SINGLE}", ""),
+        # 縮排的標題也結束段落與構成子標題。
+        (
+            f"## 參考依據\n\n{_SINGLE}\n   ## 其他\n\n{_SINGLE}",
+            f"   ## 其他\n\n{_SINGLE}",
+        ),
+        (
+            f"## 參考依據\n\n{_SINGLE}\n\n  ### 備註\n\n自備雨具",
+            "## 參考依據\n\n  ### 備註\n\n自備雨具",
+        ),
+        # 引文的縮排續行形似標題時仍屬引文。
+        ("## 參考依據\n\n- 「甲\n  ## 乙\n  ### 丙\n  丁」（出處：範本）", ""),
+        (
+            f"## 參考依據\n\n- 「甲\n  ## 參考依據\n  乙」（出處：範本）\n{_SINGLE}",
+            "",
         ),
         # 引文之前或之間的手寫內容留在標題下。
         (
@@ -501,3 +541,129 @@ def test_strip_references(section: str, expected: str) -> None:
     assert stripped == (f"{_HEAD}\n\n{expected}" if expected else _HEAD)
     crlf = draft._strip_references(body.replace("\n", "\r\n"), _PATHS)
     assert crlf.replace("\r\n", "\n") == stripped
+
+
+def _released_draft(
+    conn: sqlite3.Connection, draft_type: str, audience: str
+) -> int:
+    """建立含參考依據且已核准的草稿。"""
+    detail = draft.create_draft(
+        conn,
+        DraftCreate(
+            draft_type=draft_type,
+            title="校外教學",
+            audience=audience,
+            points=["要點"],
+        ),
+        retriever=NgramBM25Retriever.from_connection(conn),
+    )
+    path = conn.execute("SELECT section_path FROM chunks LIMIT 1").fetchone()[0]
+    body = draft.build_skeleton(
+        DraftCreate(draft_type=draft_type, title="校外教學", points=["要點"])
+    )
+    detail = draft.update_draft(
+        conn,
+        detail.id,
+        DraftUpdate(
+            title="校外教學",
+            content=f"{body}\n\n## 參考依據\n\n- 「內部條文」（出處：{path}）",
+        ),
+        role="teacher",
+    )
+    detail = draft.submit_draft(conn, detail.id, role="teacher")
+    draft.approve_draft(
+        conn, detail.id, role="manager", content_version=detail.content_version
+    )
+    return detail.id
+
+
+@pytest.mark.parametrize("draft_type", ["activity_record", "weekly_summary"])
+@pytest.mark.parametrize(
+    ("audience", "omitted"),
+    [("全校家長", True), ("家 長代表", True), ("全校教師", False), ("", False)],
+)
+def test_export_for_parents_omits_references(
+    draft_type: str, audience: str, omitted: bool
+) -> None:
+    """參與或分送對象含家長時，匯出不含參考依據，儲存內容不變。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        draft_id = _released_draft(conn, draft_type, audience)
+        before = draft.get_draft(conn, draft_id).content
+        assert "## 參考依據" in before
+
+        for export_format in ("md", "line"):
+            exported = draft.export_draft(
+                conn, draft_id, ExportRequest(format=export_format), role="teacher"
+            )
+            assert ("參考依據" not in exported.content) is omitted
+        assert draft.get_draft(conn, draft_id).content == before
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("export_format", ["md", "line"])
+def test_export_empty_after_stripping_is_refused(export_format: str) -> None:
+    """移除參考依據後沒有內容時拒絕，狀態、稽核與事件不變。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        draft_id = _released_draft(conn, "parent_notice", "全校家長")
+        content = draft.get_draft(conn, draft_id).content
+        conn.execute(
+            "UPDATE drafts SET content = ? WHERE id = ?",
+            (content[content.index("## 參考依據") :], draft_id),
+        )
+        conn.commit()
+        before = draft.get_draft(conn, draft_id)
+        events = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+        with pytest.raises(ConflictError) as raised:
+            draft.export_draft(
+                conn,
+                draft_id,
+                ExportRequest(format=export_format),
+                role="teacher",
+            )
+
+        assert raised.value.code == "EXPORT_EMPTY"
+        assert draft.get_draft(conn, draft_id) == before
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == events
+    finally:
+        conn.close()
+
+
+def test_polish_length_limit_is_configurable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """潤飾字數上限取自設定，超過時沿用骨架。"""
+    data = DraftCreate(draft_type="weekly_summary", title="週報", points=["要點"])
+    skeleton = draft.build_skeleton(data)
+    polished = skeleton.replace("摘要如下", "摘要整理如下")
+    monkeypatch.setattr(draft.llm, "chat", lambda messages: polished)
+
+    assert draft._polish(data, skeleton) == polished
+    monkeypatch.setattr(config, "DRAFT_POLISH_MAX_CHARS", len(polished) - 1)
+    assert draft._polish(data, skeleton) == skeleton
+
+
+def test_export_empty_only_when_references_were_removed() -> None:
+    """沒有移除任何內容時，空白的匯出結果不回 EXPORT_EMPTY。"""
+    conn = db.connect(":memory:")
+    try:
+        db.init_schema(conn)
+        seed(conn)
+        draft_id = _released_draft(conn, "parent_notice", "全校家長")
+        conn.execute("UPDATE drafts SET content = '---' WHERE id = ?", (draft_id,))
+        conn.commit()
+
+        exported = draft.export_draft(
+            conn, draft_id, ExportRequest(format="line"), role="teacher"
+        )
+
+        assert exported.content == ""
+    finally:
+        conn.close()

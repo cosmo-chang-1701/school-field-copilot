@@ -48,7 +48,7 @@
 | POST /api/drafts/{id}/confirm | 全部 | `ReleaseRequest` | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION`、`DRAFT_REQUIRES_APPROVAL`、`DRAFT_CHANGED` |
 | POST /api/drafts/{id}/approve | manager | `ReviewRequest` | 200 `DraftDetail` | 404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION`、`DRAFT_CHANGED` |
 | POST /api/drafts/{id}/reject | manager | `ReviewRequest` | 200 `DraftDetail` | 400 `REJECT_NOTE_REQUIRED`；404 `DRAFT_NOT_FOUND`；409 `INVALID_TRANSITION`、`DRAFT_CHANGED` |
-| POST /api/drafts/{id}/export | 全部 | `ExportRequest` | 200 `ExportResult` | 404 `DRAFT_NOT_FOUND`；409 `DRAFT_NOT_APPROVED` |
+| POST /api/drafts/{id}/export | 全部 | `ExportRequest` | 200 `ExportResult` | 404 `DRAFT_NOT_FOUND`；409 `DRAFT_NOT_APPROVED`、`EXPORT_EMPTY` |
 | GET /api/metrics | 全部 | query `include_seed`（預設 `true`） | 200 `MetricsResponse` | — |
 
 放行與退回（confirm、approve、reject）的共同規則：
@@ -59,7 +59,7 @@
 
 匯出（export）：MCP 代理建立的草稿沒有主管核准的稽核紀錄時（含舊資料的 `self_confirmed` 與 `exported`），回 409 `DRAFT_NOT_APPROVED`。
 
-匯出 `parent_notice` 時，`ExportResult.content`（兩種格式）不含系統附加的參考依據，規則見第 5.4 節；`DraftDetail.content` 與 `content_version` 不受影響。
+匯出 `parent_notice`，或 `input_payload.audience` 含「家長」的草稿時，`ExportResult.content`（兩種格式）不含系統附加的參考依據，規則見第 5.4 節；`DraftDetail.content` 與 `content_version` 不受影響。移除後內容為空時回 409 `EXPORT_EMPTY`，不寫入任何資料。
 
 回饋與匯出產生的事件，`is_seed` 沿用來源提問或草稿。
 

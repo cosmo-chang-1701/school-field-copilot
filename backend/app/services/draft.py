@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app import db
+from app import config, db
 from app.models import (
     AuditEntry,
     Citation,
@@ -39,7 +39,6 @@ from app.services.text import strip_punctuation
 _ENTITY = "draft"
 # MCP server 寫入的建立者角色；這類草稿一律須主管核准。
 _AGENT_ROLE = "mcp_agent"
-_POLISH_MAX_CHARS = 15_000
 
 
 @dataclass(frozen=True)
@@ -226,7 +225,7 @@ def _polish(data: DraftCreate, skeleton: str) -> str:
             ]
         )
         # 長度須最先檢查，之後的正則才不會處理過長的輸出。
-        if len(reply) > _POLISH_MAX_CHARS:
+        if len(reply) > config.DRAFT_POLISH_MAX_CHARS:
             raise llm.LLMOutputError("潤飾結果過長。")
         polished = llm.strip_code_fence(reply)
         if not _keeps_facts(data, skeleton, polished):
@@ -277,9 +276,15 @@ def _append_references(body: str, references: Sequence[Citation]) -> str:
     return f"{body}\n\n## 參考依據\n\n{lines}"
 
 
-_REFERENCE_HEADING_RE = re.compile(r"^##[ \t]+參考依據[ \t\r]*$")
-# 頂格的 Markdown 標題；參考依據段落到此為止。
-_SECTION_END_RE = re.compile(r"^#{1,6}(?:[ \t\r]|$)")
+# 標題行首容許至多 3 個空格；引文的縮排續行另以 _quote_lines 排除。
+# 參考依據標題結尾容許 #、全形／半形冒號與全形空格。
+_REFERENCE_HEADING_RE = re.compile(
+    r"^ {0,3}##[ \t]+參考依據(?:[ \t\u3000]*[#:：])*[ \t\r\u3000]*$"
+)
+# Markdown 標題；參考依據段落到此為止。
+_SECTION_END_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t\r]|$)")
+# 比參考依據標題低階的子標題。
+_SUBHEADING_RE = re.compile(r"^ {0,3}#{3,6}(?:[ \t\r]|$)")
 
 
 def _reference_end(
@@ -302,24 +307,51 @@ def _reference_end(
     return found
 
 
+def _quote_lines(lines: Sequence[str], suffixes: tuple[str, ...]) -> set[int]:
+    """系統引文的續行索引；其中形似標題的行是引文內容。"""
+    found: set[int] = set()
+    for index in range(len(lines)):
+        stop = _reference_end(lines, index, len(lines), suffixes)
+        if stop is not None:
+            found.update(range(index + 1, stop))
+    return found
+
+
+def _has_subsection_text(
+    lines: Sequence[str], start: int, quoted: set[int]
+) -> bool:
+    """start 起的子標題（到同級或更高級標題為止）下是否有內容。"""
+    if start >= len(lines) or not _SUBHEADING_RE.match(lines[start]):
+        return False
+    for index in range(start + 1, len(lines)):
+        if index not in quoted and _SECTION_END_RE.match(lines[index]):
+            if not _SUBHEADING_RE.match(lines[index]):
+                break
+        elif lines[index].strip():
+            return True
+    return False
+
+
 def _strip_references(content: str, section_paths: Sequence[str]) -> str:
     """移除「## 參考依據」標題與其段落中的系統引文；其他內容原樣保留。
 
     出處須是知識庫中的章節路徑。手寫內容位於引文之前或之間（或段落內沒有
     系統引文）時保留標題；只接在最後一則引文之後者視為附註，標題一併移除。
+    子標題下有內容時一律保留標題。
     """
     # 與附加時相同，只以 \n 切行；引文中的其他換行字元留在行內。
     lines = content.split("\n")
     suffixes = tuple(f"」（出處：{path}）" for path in section_paths)
+    quoted = _quote_lines(lines, suffixes)
     removed: set[int] = set()
     for start, heading in enumerate(lines):
-        if not _REFERENCE_HEADING_RE.match(heading):
+        if start in quoted or not _REFERENCE_HEADING_RE.match(heading):
             continue
         end = next(
             (
                 i
                 for i in range(start + 1, len(lines))
-                if _SECTION_END_RE.match(lines[i])
+                if i not in quoted and _SECTION_END_RE.match(lines[i])
             ),
             len(lines),
         )
@@ -336,6 +368,8 @@ def _strip_references(content: str, section_paths: Sequence[str]) -> str:
                 items += range(index, stop)
                 index = stop
         removed.update(items)
+        if _has_subsection_text(lines, end, quoted):
+            continue
         if not handwritten or (items and handwritten[0] > items[-1]):
             removed.add(start)
     if not removed:
@@ -607,14 +641,24 @@ def _md_filename(title: str, draft_id: int) -> str:
     return f"{name or f'draft-{draft_id}'}.md"
 
 
+def _omits_references(row: sqlite3.Row) -> bool:
+    """家長通知，或參與／分送對象含「家長」的草稿，匯出時不含參考依據。"""
+    if row["draft_type"] == "parent_notice":
+        return True
+    audience = json.loads(row["input_payload_json"]).get("audience", "")
+    return "家長" in strip_punctuation(str(audience))
+
+
 def export_draft(
     conn: sqlite3.Connection, draft_id: int, data: ExportRequest, *, role: str
 ) -> ExportResult:
     """匯出已放行的草稿；只有首次匯出寫稽核並計省時。
 
-    家長通知的匯出內容不含參考依據，資料庫內容不變。
+    家長通知與對象含「家長」的草稿，匯出內容不含參考依據，資料庫內容不變；
+    移除後沒有內容時拋出 EXPORT_EMPTY，不寫入任何資料。
     MCP 代理建立的草稿另須有主管核准的稽核紀錄，舊資料的自評確認不算放行。
     """
+    is_markdown = data.format == "md"
     with db.transaction(conn):
         row = _fetch(conn, draft_id)
         unapproved_agent = row["created_by_role"] == _AGENT_ROLE and not _was_approved(
@@ -627,6 +671,21 @@ def export_draft(
             raise ConflictError(
                 "DRAFT_NOT_APPROVED", "草稿尚未核准或確認，不可匯出。"
             )
+
+        content = row["content"]
+        stripped = False
+        if _omits_references(row):
+            section_paths = conn.execute("SELECT DISTINCT section_path FROM chunks")
+            content = _strip_references(content, [path for (path,) in section_paths])
+            stripped = content != row["content"]
+        if not is_markdown:
+            content = to_line_text(content)
+        if stripped and not content.strip():
+            raise ConflictError(
+                "EXPORT_EMPTY",
+                "移除參考依據後沒有可匯出的內容。放行後的草稿不可編輯，請另建草稿。",
+            )
+
         payload: dict[str, object] = {"draft_id": draft_id, "format": data.format}
         if row["status"] != "exported":
             payload["saved_minutes"] = data.saved_minutes
@@ -640,16 +699,11 @@ def export_draft(
             is_seed=bool(row["is_seed"]),
         )
 
-    content = row["content"]
-    if row["draft_type"] == "parent_notice":
-        section_paths = conn.execute("SELECT DISTINCT section_path FROM chunks")
-        content = _strip_references(content, [path for (path,) in section_paths])
-    is_markdown = data.format == "md"
     return ExportResult(
         draft_id=draft_id,
         format=data.format,
         filename=_md_filename(row["title"], draft_id) if is_markdown else None,
-        content=content if is_markdown else to_line_text(content),
+        content=content,
         status="exported",
     )
 

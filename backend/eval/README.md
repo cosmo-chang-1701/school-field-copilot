@@ -28,6 +28,7 @@ CI 不下載模型、不跑評估，改以 `backend/tests/test_eval_report.py` �
 - `dataset.json`、`calibration.json`、`hard.json`、種子文件（`seed_data.DOCUMENTS` 的標題與內文、順序）有變更。
 - 檢索門檻，或報告「其他設定」所列的 `config.py` 預設值有變更。
 - 模型名稱、revision 的預設值，或 `requirements.lock` 中的 fastembed、onnxruntime 版本有變更。
+- 報告的校準結果未註明「一致」，或逐題結果的題號與 `dataset.json` 不符。
 - 報告中的 `Recall@3`、引文有效率、拒答數值未達驗收門檻。
 
 抓不到：

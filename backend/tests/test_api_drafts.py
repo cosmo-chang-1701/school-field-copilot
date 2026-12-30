@@ -512,3 +512,22 @@ def test_export_omits_uploaded_references(client: TestClient, document: str) -> 
 
     assert markdown == body
     assert "內部代碼" not in line and "出處" not in line
+
+
+def test_export_with_only_references_is_refused(
+    client: TestClient, api_conn: sqlite3.Connection
+) -> None:
+    """移除參考依據後沒有內容時回 409 EXPORT_EMPTY，資料不變。"""
+    created = _create(client, "parent_notice")
+    path = api_conn.execute("SELECT section_path FROM chunks LIMIT 1").fetchone()[0]
+    content = f"## 參考依據\n\n- 「內部條文」（出處：{path}）"
+    assert _act(client, created["id"], "edit", content=content).status_code == 200
+    assert _act(client, created["id"], "submit").status_code == 200
+    assert _act(client, created["id"], "approve", MANAGER).status_code == 200
+    before = _snapshot(api_conn)
+
+    response = _act(client, created["id"], "export")
+
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "EXPORT_EMPTY"
+    assert _snapshot(api_conn) == before

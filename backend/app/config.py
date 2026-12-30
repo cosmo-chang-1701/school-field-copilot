@@ -53,6 +53,11 @@ MODEL_CACHE_DIR: Path = Path(
     or Path(__file__).resolve().parents[1] / "data" / "models"
 )
 
+# 模型下載累計超過此秒數後，不再開始下一次重試（進行中的嘗試不中斷）。
+MODEL_DOWNLOAD_RETRY_BUDGET_SECONDS: float = _env_float(
+    "MODEL_DOWNLOAD_RETRY_BUDGET_SECONDS", 120
+)
+
 # 抽取式回答
 ANSWER_MAX_SENTENCES: int = _env_int("ANSWER_MAX_SENTENCES", 3)
 
@@ -63,6 +68,8 @@ LLM_API_KEY: str = os.environ.get("LLM_API_KEY") or ""
 LLM_TIMEOUT_SECONDS: float = _env_float("LLM_TIMEOUT_SECONDS", 15)
 # 同時進行的呼叫上限；逾時後仍在執行的背景執行緒也佔名額。
 LLM_MAX_CONCURRENT_CALLS: int = _env_int("LLM_MAX_CONCURRENT_CALLS", 8)
+# 草稿潤飾回覆的字數上限，超過時沿用範本骨架。
+DRAFT_POLISH_MAX_CHARS: int = _env_int("DRAFT_POLISH_MAX_CHARS", 15_000)
 
 # 文件分塊
 CHUNK_MAX_CHARS: int = _env_int("CHUNK_MAX_CHARS", 450)
