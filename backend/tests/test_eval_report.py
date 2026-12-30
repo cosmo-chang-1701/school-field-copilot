@@ -138,9 +138,12 @@ def test_fingerprints_ignore_crlf(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_thresholds_match_calibration_record(defaults: dict) -> None:
-    """報告記錄的校準建議值等於預設門檻；校準集本身由雜湊把關。"""
-    minimum, high = _field(r"^- 校準建議值 MIN=([\d.]+)、HIGH=([\d.]+)；")
+    """報告記錄的校準建議值等於預設門檻且註明一致；校準集本身由雜湊把關。"""
+    minimum, high, status = _field(
+        r"^- 校準建議值 MIN=([\d.]+)、HIGH=([\d.]+)；(.+)$"
+    )
 
+    assert status == "目前門檻與校準結果一致", f"{status}。{STALE}"
     assert (float(minimum), float(high)) == (
         defaults["RETRIEVAL_MIN_SCORE"],
         defaults["RETRIEVAL_HIGH_SCORE"],
@@ -150,7 +153,8 @@ def test_thresholds_match_calibration_record(defaults: dict) -> None:
 def test_model_matches_defaults(defaults: dict) -> None:
     """模型名稱與 revision 等於 config 預設值。"""
     assert _field(r"^- 模型：`(.+)`$") == defaults["RERANK_MODEL"], STALE
-    assert _field(r"^- 模型 revision：`(.+)`$") == defaults["RERANK_REVISION"], STALE
+    revision = defaults["RERANK_REVISION"] or "未固定"
+    assert _field(r"^- 模型 revision：`(.+)`$") == revision, STALE
 
 
 @pytest.mark.parametrize("package", ["fastembed", "onnxruntime"])
@@ -160,6 +164,17 @@ def test_packages_match_lock(package: str) -> None:
     locked = re.findall(rf"^{package}==([^\s;\\]+)", lock, re.MULTILINE)
 
     assert [_field(rf"^- {package}：(\S+)$")] == locked, f"{package} 版本不符。{STALE}"
+
+
+def test_every_question_has_a_result_row() -> None:
+    """逐題結果的列數與題號和驗收題庫一致。"""
+    dataset = json.loads((EVAL_DIR / "dataset.json").read_text(encoding="utf-8"))
+    section = _field(r"^## 逐題結果\n\n((?:\|.*\n)+)")
+    rows = section.splitlines()[2:]  # 略過表頭與分隔列
+
+    assert [row.split("|")[1].strip() for row in rows] == [
+        item["id"] for item in dataset
+    ], STALE
 
 
 def test_acceptance_metrics() -> None:
