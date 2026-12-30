@@ -29,6 +29,8 @@ from importlib.metadata import version  # noqa: E402
 from app import config, db  # noqa: E402
 from app.models import AnswerResult  # noqa: E402
 from app.seed import seed  # noqa: E402
+from app.seed_data import DOCUMENTS  # noqa: E402
+from app.services import llm  # noqa: E402
 from app.services.qa import ask, build_answer, verify_sentence  # noqa: E402
 from app.services.reranker import RerankingRetriever  # noqa: E402
 from app.services.retriever import SearchHit  # noqa: E402
@@ -40,6 +42,21 @@ MIN_CITATION_VALIDITY = 1.0
 FORMER_MIN_ANSWER_RATE = 0.75
 # 取 logit 前的分數夾限，避免 0 或 1 造成無限大。
 SCORE_EPSILON = 1e-9
+# 寫進報告、由 tests/test_eval_report.py 與 config 預設值比對的設定。
+REPORTED_SETTINGS = (
+    "RETRIEVAL_TOP_K",
+    "RERANK_CANDIDATES",
+    "RERANK_LOGIT_MARGIN",
+    "ANSWER_MAX_SENTENCES",
+    "CHUNK_MAX_CHARS",
+    "CHUNK_OVERLAP_CHARS",
+    "CITATION_MIN_QUOTE_CHARS",
+    "CITATION_NGRAM_MIN_COVERAGE",
+)
+
+
+class LLMEnabledError(RuntimeError):
+    """評估只量測抽取式回答，開啟 LLM 時拒絕執行。"""
 
 
 @dataclass(frozen=True)
@@ -95,6 +112,8 @@ class EvalReport:
     dataset_sha256: str
     outcomes: tuple[QuestionOutcome, ...]
     hard: tuple[QuestionOutcome, ...]
+    # dataset.json 以外的輸入指紋：（名稱, SHA-256）。
+    input_sha256: tuple[tuple[str, str], ...] = ()
 
     @property
     def calibration_text(self) -> str:
@@ -198,6 +217,29 @@ def _normalize(text: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", text).split())
 
 
+def _sha256(data: bytes) -> str:
+    """換行正規化後的 SHA-256，不受 checkout 的換行格式影響。"""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def input_fingerprints() -> dict[str, str]:
+    """影響評估結果的輸入檔與種子文件的 SHA-256。"""
+    fingerprints = {
+        name: _sha256((EVAL_DIR / name).read_bytes())
+        for name in ("dataset.json", "calibration.json", "hard.json")
+    }
+    # 只有標題與內文會影響分塊與檢索；順序決定分塊 id（同分時的排序）。
+    documents = json.dumps(
+        [
+            [doc[key].replace("\r\n", "\n") for key in ("title", "content")]
+            for doc in DOCUMENTS
+        ],
+        ensure_ascii=False,
+    )
+    fingerprints["seed_data.DOCUMENTS"] = _sha256(documents.encode("utf-8"))
+    return fingerprints
+
+
 @contextmanager
 def _seeded_database() -> Iterator[sqlite3.Connection]:
     """在暫存目錄建立含種子資料的資料庫。"""
@@ -276,8 +318,17 @@ def _outcome(
 
 
 def evaluate() -> EvalReport:
-    """在暫存資料庫上執行評估集與困難題。"""
+    """在暫存資料庫上執行評估集與困難題。
+
+    LLM 開啟時拋出 LLMEnabledError。
+    """
+    if llm.is_enabled():
+        raise LLMEnabledError(
+            "已開啟 LLM（LLM_BASE_URL、LLM_MODEL），請清除後再執行評估。"
+        )
     dataset_bytes = (EVAL_DIR / "dataset.json").read_bytes()
+    fingerprints = input_fingerprints()
+    del fingerprints["dataset.json"]  # 以實際評估的內容另外計算
     calibrated_min, calibrated_high = suggest_thresholds()
     with _seeded_database() as conn:
         retriever = RerankingRetriever.from_connection(conn)
@@ -304,9 +355,10 @@ def evaluate() -> EvalReport:
         high_score=config.RETRIEVAL_HIGH_SCORE,
         calibrated_min=calibrated_min,
         calibrated_high=calibrated_high,
-        dataset_sha256=hashlib.sha256(dataset_bytes).hexdigest(),
+        dataset_sha256=_sha256(dataset_bytes),
         outcomes=outcomes,
         hard=hard,
+        input_sha256=tuple(fingerprints.items()),
     )
 
 
@@ -364,6 +416,7 @@ def render_report(report: EvalReport) -> str:
         "",
         "## 執行環境",
         "",
+        f"- 模型：`{config.RERANK_MODEL}`",
         f"- 模型 revision：`{config.RERANK_REVISION or '未固定'}`",
         f"- fastembed：{version('fastembed')}",
         f"- onnxruntime：{version('onnxruntime')}",
@@ -379,9 +432,14 @@ def render_report(report: EvalReport) -> str:
         f"{config.RERANK_LOGIT_MARGIN} 後轉回分數；"
         "HIGH 取可答題 Top-1 中位數與 MIN + 0.001 的較大者。",
         "",
-        "## 評估集指紋",
+        "## 其他設定",
         "",
-        f"`dataset.json` SHA-256：`{report.dataset_sha256}`",
+        *(f"- `{name}`：{getattr(config, name)}" for name in REPORTED_SETTINGS),
+        "",
+        "## 輸入指紋",
+        "",
+        f"- `dataset.json` SHA-256：`{report.dataset_sha256}`",
+        *(f"- `{name}` SHA-256：`{digest}`" for name, digest in report.input_sha256),
         "",
         "## 指標",
         "",
@@ -456,7 +514,7 @@ def render_report(report: EvalReport) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """執行評估或校準；全部達標回傳 0，否則 1。"""
+    """執行評估或校準；全部達標回傳 0，未達標 1，LLM 開啟而拒絕執行 2。"""
     parser = argparse.ArgumentParser(description="檢索與引文評估")
     parser.add_argument("--output", type=Path, default=EVAL_DIR / "results.md")
     parser.add_argument("--calibrate", action="store_true", help="只印出建議門檻")
@@ -468,7 +526,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"RETRIEVAL_HIGH_SCORE={high}")
         return 0
 
-    report = evaluate()
+    try:
+        report = evaluate()
+    except LLMEnabledError as error:
+        print(error, file=sys.stderr)
+        return 2
     args.output.write_text(render_report(report), encoding="utf-8")
     for gate in report.gates:
         status = "達標" if gate.passed else "未達標"

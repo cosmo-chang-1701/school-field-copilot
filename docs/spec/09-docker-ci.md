@@ -12,3 +12,4 @@
   - 公開檢核 `scripts/check_public.py`（取得完整 git 歷史）。
   - `docker compose build`、`up -d --wait`，並經 `web` 讀取 `/api/documents`。
   - 不下載模型、不執行模型評估。
+  - 過期報告檢查（`backend/tests/test_eval_report.py`，隨 `pytest` 執行、不略過）：比對 `backend/eval/results.md` 記錄的題庫與種子文件 SHA-256、報告所列設定的預設值（`config.py`）、模型名稱與 revision、`requirements.lock` 的 fastembed 與 onnxruntime 版本，並確認三項驗收指標仍達標。程式邏輯改動不會被偵測，仍須在本機重跑評估。

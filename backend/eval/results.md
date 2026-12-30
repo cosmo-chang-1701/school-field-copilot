@@ -12,6 +12,7 @@ python backend/eval/run_eval.py
 
 ## 執行環境
 
+- 模型：`BAAI/bge-reranker-base`
 - 模型 revision：`2cfc18c9415c912f9d8155881c133215df768a70`
 - fastembed：0.10.0
 - onnxruntime：1.32.0
@@ -24,9 +25,23 @@ python backend/eval/run_eval.py
 
 兩個門檻只由校準集 `calibration.json` 以固定公式決定（`run_eval.py --calibrate`），以拒答優先：MIN 取不可答題最高 Top-1 分數，在 logit 上加 0.5 後轉回分數；HIGH 取可答題 Top-1 中位數與 MIN + 0.001 的較大者。
 
-## 評估集指紋
+## 其他設定
 
-`dataset.json` SHA-256：`c31f463a04c345369fe8b6e2dc42890264b40b7b65c71207ec4953f00c6d9d76`
+- `RETRIEVAL_TOP_K`：3
+- `RERANK_CANDIDATES`：1000
+- `RERANK_LOGIT_MARGIN`：0.5
+- `ANSWER_MAX_SENTENCES`：3
+- `CHUNK_MAX_CHARS`：450
+- `CHUNK_OVERLAP_CHARS`：60
+- `CITATION_MIN_QUOTE_CHARS`：6
+- `CITATION_NGRAM_MIN_COVERAGE`：0.25
+
+## 輸入指紋
+
+- `dataset.json` SHA-256：`c31f463a04c345369fe8b6e2dc42890264b40b7b65c71207ec4953f00c6d9d76`
+- `calibration.json` SHA-256：`b48d8c7ae27de90aa137a98846eedbae5bcfa8cf6e585c140ccf6d83b84f8280`
+- `hard.json` SHA-256：`54827712d64af9fa4da40065be3317d3615b7ab65655327bb0056300cc9ebb69`
+- `seed_data.DOCUMENTS` SHA-256：`13c9fd96fb69aacf25d411e2ee6d371cc5866ca958f94408885639073fff51b1`
 
 ## 指標
 
