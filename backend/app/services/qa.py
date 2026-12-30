@@ -518,15 +518,36 @@ def ask(
         )
         if result.refused:
             # 部分唯一索引只涵蓋 open，已結案的同題會新增一筆。
+            # 原列由合成提問代表時，次數與建立時間自本次實際提問重新起算。
             conn.execute(
                 "INSERT INTO unanswered_questions (question_id, query,"
                 " normalized_query, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
                 " ON CONFLICT (normalized_query) WHERE status = 'open' DO UPDATE SET"
-                " ask_count = ask_count + 1, question_id = excluded.question_id,"
+                " ask_count = CASE WHEN (SELECT is_seed FROM questions"
+                " WHERE id = unanswered_questions.question_id)"
+                " THEN 1 ELSE ask_count + 1 END,"
+                " created_at = CASE WHEN (SELECT is_seed FROM questions"
+                " WHERE id = unanswered_questions.question_id)"
+                " THEN excluded.created_at ELSE created_at END,"
+                " question_id = excluded.question_id,"
                 " updated_at = excluded.updated_at",
                 (question_id, query, strip_punctuation(query), now, now),
             )
     return result.model_copy(update={"question_id": question_id})
+
+
+def record_event(
+    conn: sqlite3.Connection,
+    *,
+    event_type: str,
+    role: str,
+    payload: dict[str, object],
+    is_seed: bool,
+) -> None:
+    """寫入事件，is_seed 沿用來源列；須在呼叫端的交易內使用。"""
+    db.write_event(conn, event_type=event_type, role=role, payload=payload)
+    if is_seed:
+        conn.execute("UPDATE events SET is_seed = 1 WHERE id = last_insert_rowid()")
 
 
 def record_feedback(
@@ -548,9 +569,10 @@ def record_feedback(
 
     # 檢查與寫入放在同一交易，避免並發請求重複寫入。
     with db.transaction(conn):
-        if not conn.execute(
-            "SELECT 1 FROM questions WHERE id = ?", (question_id,)
-        ).fetchone():
+        question = conn.execute(
+            "SELECT is_seed FROM questions WHERE id = ?", (question_id,)
+        ).fetchone()
+        if question is None:
             raise NotFoundError("QUESTION_NOT_FOUND", "找不到這筆提問。")
         if conn.execute(
             "SELECT 1 FROM events WHERE event_type = 'answer_feedback'"
@@ -558,7 +580,13 @@ def record_feedback(
             (question_id,),
         ).fetchone():
             raise ConflictError("FEEDBACK_EXISTS", "這筆提問已經回饋過。")
-        db.write_event(conn, event_type="answer_feedback", role=role, payload=payload)
+        record_event(
+            conn,
+            event_type="answer_feedback",
+            role=role,
+            payload=payload,
+            is_seed=bool(question["is_seed"]),
+        )
     return FeedbackResult(
         question_id=question_id, rating=rating, saved_minutes=saved_minutes
     )

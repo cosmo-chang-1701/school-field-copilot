@@ -429,3 +429,86 @@ def test_export_unapproved_agent_draft_is_refused(
     assert response.status_code == 409
     assert response.json()["error_code"] == "DRAFT_NOT_APPROVED"
     assert _snapshot(api_conn) == before
+
+
+@pytest.mark.parametrize("draft_type", ["parent_notice", "weekly_summary"])
+def test_export_omits_references_for_parent_notice(
+    client: TestClient, draft_type: str
+) -> None:
+    """家長通知的兩種匯出都不含參考依據；儲存的內容與版本不變。"""
+    created = _create(client, draft_type)
+    draft_id = created["id"]
+    assert "## 參考依據" in created["content"]
+    if draft_type == "parent_notice":
+        _act(client, draft_id, "submit")
+        released = _act(client, draft_id, "approve", headers=MANAGER).json()
+    else:
+        released = _act(client, draft_id, "confirm").json()
+
+    markdown = _act(client, draft_id, "export").json()["content"]
+    line = _act(client, draft_id, "export", format="line").json()["content"]
+
+    kept = draft_type == "weekly_summary"
+    for text in (markdown, line):
+        assert ("參考依據" in text, "出處" in text) == (kept, kept)
+        assert "請小朋友帶水" in text or "請學生帶水" in text
+    if not kept:
+        assert markdown == created["content"].split("\n\n## 參考依據")[0]
+    stored = client.get(f"/api/drafts/{draft_id}").json()
+    assert stored["content"] == created["content"]
+    assert stored["content_version"] == released["content_version"]
+
+
+def test_export_seed_draft_stays_out_of_real_metrics(
+    client: TestClient, api_conn: sqlite3.Connection
+) -> None:
+    """匯出合成草稿的事件仍屬合成資料。"""
+    draft_id = _create(client)["id"]
+    _act(client, draft_id, "confirm")
+    with db.transaction(api_conn):
+        api_conn.execute("UPDATE drafts SET is_seed = 1 WHERE id = ?", (draft_id,))
+
+    def saved(query: str = "") -> int:
+        return client.get(f"/api/metrics{query}").json()["saved_minutes"]
+
+    before = saved()
+    assert _act(client, draft_id, "export", saved_minutes=30).status_code == 200
+
+    assert saved() == before + 30
+    assert saved("?include_seed=false") == 0
+    row = api_conn.execute(
+        "SELECT is_seed FROM events ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert row["is_seed"] == 1
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        "## 1）熱氣球體驗（校內）\n\n熱氣球體驗需要注意哪些規定：內部代碼甲。",
+        "## 熱氣球體驗\n\n熱氣球體驗需要注意哪些規定：甲\u2028內部代碼甲。",
+        "## 熱氣球體驗\n\n熱氣球體驗需要注意哪些規定如下：\n"
+        "- 依「公文」（出處：總務處）\n- 內部代碼甲。",
+    ],
+    ids=["heading-parens", "line-separator", "source-like-line"],
+)
+def test_export_omits_uploaded_references(client: TestClient, document: str) -> None:
+    """實際上傳的文件被引用後，家長通知匯出不含任何引文內容。"""
+    uploaded = client.post(
+        "/api/documents/upload",
+        files={"file": ("熱氣球守則.md", document.encode())},
+        headers={"X-Demo-Role": "admin"},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    created = _create(client, "parent_notice", title="熱氣球體驗")
+    body, references = created["content"].split("\n\n## 參考依據\n\n")
+    assert "內部代碼甲" in references
+    draft_id = created["id"]
+    _act(client, draft_id, "submit")
+    _act(client, draft_id, "approve", headers=MANAGER)
+
+    markdown = _act(client, draft_id, "export").json()["content"]
+    line = _act(client, draft_id, "export", format="line").json()["content"]
+
+    assert markdown == body
+    assert "內部代碼" not in line and "出處" not in line

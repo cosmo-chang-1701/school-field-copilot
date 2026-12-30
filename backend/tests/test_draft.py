@@ -429,3 +429,75 @@ def test_agent_draft_export_requires_manager_approval(status: str) -> None:
         assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == events
     finally:
         conn.close()
+
+
+_ITEM = "- 「下列行為一律禁止：\n  - 擅自離校。\n\n  - 帶訪客進教室。」（出處：守則 > 規則（試行））"
+_SINGLE = "- 「請於三日前通知家長。」（出處：範本）"
+_HEAD = "# 通知\n\n## 聯絡窗口\n\n王老師"
+
+
+_PATHS = ["守則 > 規則（試行）", "範本", "守則 > 1）家長通知（校內）"]
+
+
+@pytest.mark.parametrize(
+    ("section", "expected"),
+    [
+        # 只有系統引文：連標題移除。
+        (f"## 參考依據\n\n{_ITEM}\n{_SINGLE}", ""),
+        ("## 參考依據\n", ""),
+        ("## 參考依據\n\n- 「甲。」（出處：守則 > 1）家長通知（校內））", ""),
+        ("## 參考依據\n\n- 「甲\u2028乙\x85丙。」（出處：範本）", ""),
+        # 引文中的行本身以出處字樣結尾。
+        ("## 參考依據\n\n- 「依「甲」（出處：範本）\n  乙。」（出處：範本）", ""),
+        # 接在引文之後的附註保留，標題移除。
+        (f"## 參考依據\n\n{_SINGLE}\n\n請家長簽回條。", "請家長簽回條。"),
+        (f"## 參考依據\n\n{_ITEM}\n  備註：雨天照常。", "  備註：雨天照常。"),
+        # 手寫內容的空白原樣保留。
+        (f"## 參考依據\n\n{_SINGLE}\n\n甲  \n\n\n\n乙\n\n", "甲  \n\n\n\n乙\n\n"),
+        # 段落止於下一個標題。
+        (
+            f"## 參考依據\n\n{_SINGLE}\n## 其他\n\n{_SINGLE}",
+            f"## 其他\n\n{_SINGLE}",
+        ),
+        (
+            f"## 參考依據\n\n{_SINGLE}\n\n### 備註\n\n{_SINGLE}",
+            f"### 備註\n\n{_SINGLE}",
+        ),
+        # 引文之前或之間的手寫內容留在標題下。
+        (
+            f"## 參考依據\n\n依本校行事曆。\n\n{_ITEM}",
+            "## 參考依據\n\n依本校行事曆。",
+        ),
+        (
+            f"## 參考依據\n\n{_SINGLE}\n- 自備雨具\n{_ITEM}",
+            "## 參考依據\n\n- 自備雨具",
+        ),
+        # 不符系統格式或出處不在知識庫的清單行保留。
+        ("## 參考依據\n\n- 「帶水」", "## 參考依據\n\n- 「帶水」"),
+        (
+            "## 參考依據\n\n- 「帶水」（出處：家長會）",
+            "## 參考依據\n\n- 「帶水」（出處：家長會）",
+        ),
+        (
+            "## 參考依據\n\n- 「帶水」（出處：範本）請留意（重要）",
+            "## 參考依據\n\n- 「帶水」（出處：範本）請留意（重要）",
+        ),
+        (
+            f"## 參考依據\n\n- 「自己寫的\n{_SINGLE}",
+            "## 參考依據\n\n- 「自己寫的",
+        ),
+        # 標題被改寫或刪除時不移除任何內容。
+        (f"## 依據\n\n{_SINGLE}", f"## 依據\n\n{_SINGLE}"),
+        (f"### 參考依據\n\n{_SINGLE}", f"### 參考依據\n\n{_SINGLE}"),
+        (_SINGLE, _SINGLE),
+    ],
+)
+def test_strip_references(section: str, expected: str) -> None:
+    """只移除參考依據標題與系統格式的引文，手寫內容保留。"""
+    body = f"{_HEAD}\n\n{section}"
+
+    stripped = draft._strip_references(body, _PATHS)
+
+    assert stripped == (f"{_HEAD}\n\n{expected}" if expected else _HEAD)
+    crlf = draft._strip_references(body.replace("\n", "\r\n"), _PATHS)
+    assert crlf.replace("\r\n", "\n") == stripped

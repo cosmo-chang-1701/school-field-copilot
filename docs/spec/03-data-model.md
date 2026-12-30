@@ -15,7 +15,7 @@ PRAGMA busy_timeout = 5000;
 4. `unanswered_questions`：`id`, `question_id` (FK), `query`, `normalized_query`, `ask_count`, `status` (`open` | `resolved` | `dismissed`), `resolution_note`, `linked_document_id`, `created_at`, `updated_at`（不設 `is_seed`；是否為合成資料由 `question_id` → `questions.is_seed` 推得）
 5. `drafts`：`id`, `title`, `draft_type` (`parent_notice` | `activity_record` | `weekly_summary`), `risk_level` (`high` | `low`), `input_payload_json`, `content`, `source_document_ids_json`, `glossary_replacements_json`, `status` (`draft` | `pending_review` | `approved` | `rejected` | `self_confirmed` | `exported`), `created_by_role`, `is_seed`, `created_at`, `updated_at`
 6. `audit_log`：`id`, `entity_type`, `entity_id`, `action`, `actor_role`, `note`, `created_at`
-7. `events`：`id`, `event_type`, `role`, `payload_json`, `is_seed`, `created_at`
+7. `events`：`id`, `event_type`, `role`, `payload_json`, `is_seed`, `created_at`（`is_seed` 沿用事件的來源提問或草稿）
 8. `glossary`：`id`, `source_term`, `target_term`, `note`
 
 ### 種子資料（冪等 Seed）

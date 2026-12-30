@@ -150,3 +150,58 @@ def test_close_twice(client: TestClient, api_conn: sqlite3.Connection) -> None:
 def test_close_id_out_of_range(client: TestClient, item_id: int) -> None:
     """id 超出範圍回 422。"""
     assert _close(client, item_id).status_code == 422
+
+
+def test_real_question_restarts_seeded_count(
+    client: TestClient, api_conn: sqlite3.Connection
+) -> None:
+    """併入合成列時次數自 1 起算，之後正常累加。"""
+    seeded = next(
+        item
+        for item in client.get("/api/unanswered?status=open").json()
+        if item["ask_count"] > 1
+    )
+    total = len(client.get("/api/unanswered").json())
+    with api_conn:
+        api_conn.execute(
+            "UPDATE unanswered_questions SET created_at = '2000-01-01T00:00:00Z'"
+            " WHERE id = ?",
+            (seeded["id"],),
+        )
+
+    first = _open_item(client, seeded["query"])
+    second = _open_item(client, seeded["query"])
+
+    assert (first["id"], first["ask_count"], first["is_seed"]) == (
+        seeded["id"],
+        1,
+        False,
+    )
+    assert second["ask_count"] == 2
+    assert first["created_at"] > "2000-01-01T00:00:00Z"
+    assert second["created_at"] == first["created_at"]
+    assert len(client.get("/api/unanswered").json()) == total
+
+
+def test_feedback_on_seed_question_stays_out_of_real_metrics(
+    client: TestClient, api_conn: sqlite3.Connection
+) -> None:
+    """對合成提問回饋的事件仍屬合成資料。"""
+    question_id = api_conn.execute(
+        "SELECT MIN(q.id) FROM questions AS q WHERE q.is_seed = 1 AND NOT EXISTS"
+        " (SELECT 1 FROM events WHERE event_type = 'answer_feedback'"
+        " AND json_extract(payload_json, '$.question_id') = q.id)"
+    ).fetchone()[0]
+
+    def saved(query: str = "") -> int:
+        return client.get(f"/api/metrics{query}").json()["saved_minutes"]
+
+    before = saved()
+    response = client.post(
+        f"/api/questions/{question_id}/feedback",
+        json={"rating": "helpful", "saved_minutes": 10},
+    )
+
+    assert response.status_code == 201
+    assert saved() == before + 10
+    assert saved("?include_seed=false") == 0

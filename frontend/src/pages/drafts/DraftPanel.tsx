@@ -456,6 +456,11 @@ export function DraftPanel({
       />
 
       <h3>匯出</h3>
+      {draft.draft_type === "parent_notice" && (
+        <p className="hint">
+          匯出時不含「## 參考依據」下系統附加的引文；若改動該標題、引文格式或出處，或在引文前插入其他標題，引文會一併匯出，請先確認匯出內容。
+        </p>
+      )}
       {draft.status !== "exported" && (
         <div className="field">
           <label htmlFor="draft-minutes">自評省時（分鐘）</label>
