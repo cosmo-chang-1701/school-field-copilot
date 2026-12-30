@@ -277,6 +277,89 @@ def _append_references(body: str, references: Sequence[Citation]) -> str:
     return f"{body}\n\n## 參考依據\n\n{lines}"
 
 
+_REFERENCE_HEADING_RE = re.compile(r"^##[ \t]+參考依據[ \t\r]*$")
+# 頂格的 Markdown 標題；參考依據段落到此為止。
+_SECTION_END_RE = re.compile(r"^#{1,6}(?:[ \t\r]|$)")
+
+
+def _reference_end(
+    lines: Sequence[str], start: int, end: int, suffixes: tuple[str, ...]
+) -> int | None:
+    """自 start 起為一則系統格式引文時，回傳其後一行的索引。
+
+    引文續行為縮排行或空行；取其中最後一個以已知出處結尾的行，
+    引文本身含有相同字樣時才不會提早結束。
+    """
+    if not lines[start].startswith("- 「"):
+        return None
+    found = None
+    for index in range(start, end):
+        line = lines[index]
+        if index > start and line.strip() and not line.startswith("  "):
+            break
+        if line.rstrip().endswith(suffixes):
+            found = index + 1
+    return found
+
+
+def _strip_references(content: str, section_paths: Sequence[str]) -> str:
+    """移除「## 參考依據」標題與其段落中的系統引文；其他內容原樣保留。
+
+    出處須是知識庫中的章節路徑。手寫內容位於引文之前或之間（或段落內沒有
+    系統引文）時保留標題；只接在最後一則引文之後者視為附註，標題一併移除。
+    """
+    # 與附加時相同，只以 \n 切行；引文中的其他換行字元留在行內。
+    lines = content.split("\n")
+    suffixes = tuple(f"」（出處：{path}）" for path in section_paths)
+    removed: set[int] = set()
+    for start, heading in enumerate(lines):
+        if not _REFERENCE_HEADING_RE.match(heading):
+            continue
+        end = next(
+            (
+                i
+                for i in range(start + 1, len(lines))
+                if _SECTION_END_RE.match(lines[i])
+            ),
+            len(lines),
+        )
+        items: list[int] = []
+        handwritten: list[int] = []
+        index = start + 1
+        while index < end:
+            stop = _reference_end(lines, index, end, suffixes)
+            if stop is None:
+                if lines[index].strip():
+                    handwritten.append(index)
+                index += 1
+            else:
+                items += range(index, stop)
+                index = stop
+        removed.update(items)
+        if not handwritten or (items and handwritten[0] > items[-1]):
+            removed.add(start)
+    if not removed:
+        return content
+
+    kept: list[str] = []
+    after_removed = False
+    for index, line in enumerate(lines):
+        if index in removed:
+            after_removed = True
+            continue
+        if line.strip():
+            after_removed = False
+        elif after_removed and (not kept or not kept[-1].strip()):
+            continue  # 移除處前後的分隔空行只留一行
+        kept.append(line)
+    if after_removed:
+        while kept and not kept[-1].strip():
+            kept.pop()
+        if kept:
+            kept[-1] = kept[-1].removesuffix("\r")
+    return "\n".join(kept)
+
+
 def create_draft(
     conn: sqlite3.Connection,
     data: DraftCreate,
@@ -529,6 +612,7 @@ def export_draft(
 ) -> ExportResult:
     """匯出已放行的草稿；只有首次匯出寫稽核並計省時。
 
+    家長通知的匯出內容不含參考依據，資料庫內容不變。
     MCP 代理建立的草稿另須有主管核准的稽核紀錄，舊資料的自評確認不算放行。
     """
     with db.transaction(conn):
@@ -548,14 +632,24 @@ def export_draft(
             payload["saved_minutes"] = data.saved_minutes
             _set_status(conn, draft_id, "exported")
             _audit(conn, draft_id, "export", role)
-        db.write_event(conn, event_type="draft_exported", role=role, payload=payload)
+        qa.record_event(
+            conn,
+            event_type="draft_exported",
+            role=role,
+            payload=payload,
+            is_seed=bool(row["is_seed"]),
+        )
 
+    content = row["content"]
+    if row["draft_type"] == "parent_notice":
+        section_paths = conn.execute("SELECT DISTINCT section_path FROM chunks")
+        content = _strip_references(content, [path for (path,) in section_paths])
     is_markdown = data.format == "md"
     return ExportResult(
         draft_id=draft_id,
         format=data.format,
         filename=_md_filename(row["title"], draft_id) if is_markdown else None,
-        content=row["content"] if is_markdown else to_line_text(row["content"]),
+        content=content if is_markdown else to_line_text(content),
         status="exported",
     )
 

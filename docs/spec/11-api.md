@@ -59,6 +59,10 @@
 
 匯出（export）：MCP 代理建立的草稿沒有主管核准的稽核紀錄時（含舊資料的 `self_confirmed` 與 `exported`），回 409 `DRAFT_NOT_APPROVED`。
 
+匯出 `parent_notice` 時，`ExportResult.content`（兩種格式）不含系統附加的參考依據，規則見第 5.4 節；`DraftDetail.content` 與 `content_version` 不受影響。
+
+回饋與匯出產生的事件，`is_seed` 沿用來源提問或草稿。
+
 上傳與貼上的共同限制：
 - `category`、`owner_role`、`doc_version` 各限 100 字，超過回 422 `VALIDATION_ERROR`。
 - `title` 為空白、超過 200 字或含控制字元時回 400 `INVALID_TITLE`。
